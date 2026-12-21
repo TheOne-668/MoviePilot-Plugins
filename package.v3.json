@@ -1,0 +1,53 @@
+{
+  "MpTtdLink": {
+    "name": "MP-TTD联动",
+    "version": "2.6.49",
+    "description": "与 ttd-toolbox（MP-TTD联动工具箱）成对、配合订阅助手自用版：联动 MP 与 TTD 订阅，统一认领账本与三层选片漏斗、零积分三尺合一洗版、Emby 三阶段验真与 5 阶段存储追踪（本地/网盘/STRM）、统一整合通知与全通用自定义配置。",
+    "labels": "工具,订阅",
+    "level": 1,
+    "icon": "https://raw.githubusercontent.com/TheOne-668/MoviePilot-Plugins/main/icons/mpttdlink.svg",
+    "author": "TheOne-668",
+    "system_version": ">=3.1.8",
+    "history": {
+      "v2.6.49": "v2.6.49 来源选项修复：来源选项与列表同源改扫 90 天 historyMerged（原只扫近7天快照，彩虹岛/天空/憨憨等旧站点漏显），白名单只做渠道类别过滤不写死站名；渠道「全部」隐藏来源行，选具体渠道才显示。含 v2.6.48 修复批：电影刷新、重复去重、渠道误标、来源白名单、旧称同步、终态隐藏。",
+      "v2.6.48": "v2.6.48 修复批（框架不变）：①电影直转整理/claim VERIFIED 接入事件触发快照刷新（整理监视含电影目标，肖申克空窗 18 分钟根因）；②同 claim 同文件记录去重（保留带画质行，另一行默认隐藏，洗版双版不隐藏）；③渠道分类 MP 下载证据优先于 115 整理阶段，纯 MP-PT 不再误标 TTD搜索（存量展示层重分类，事实层不动，多来源构成保持）；④前端来源选项按渠道联动白名单（TTD搜索只观影/Re0/扣积分恒末位，MP 只 PT 站点+多站，频道监控只频道名，全部显全部来源）；⑤记录 source/source_cat 旧称「主动订阅」同步为 TTD搜索（首次订阅/新增订阅与 TG 通知表述保留）；⑥终态（已删除/失败/ignored/unrecognized）默认隐藏、筛选时可见。",
+      "v2.6.47": "v2.6.47 发布版（框架不变，合并 v2.6.31–v2.6.47：mpttd_v2_* 状态机闭环、6 大渠道与来源统一口径、双排序、90 天分页瘦身、海报墙角标、框架 5 条红线归档）：转存记录搜索框与 115 网盘/MP 下载计数徽章对掉位置（搜索框在左、计数在右，「转存记录」行右侧成组，哥哥定）；重置按钮仍在状态筛选行最右侧，搜索框大小不变（200px×32px，与一键洗版同长），点搜索/计数不触发展开/收起。",
+      "v2.6.46": "v2.6.46 修复（框架不变）：转存记录 115 网盘/MP 下载计数徽章移搜索框左侧（「转存记录」行右侧成组，哥哥定），重置按钮回状态筛选行最右侧；搜索框大小不变（200px×32px，与一键洗版同长），点计数/搜索不触发展开/收起。",
+      "v2.6.45": "v2.6.45 修复（框架不变）：转存记录搜索框+重置移到「转存记录」行右侧（原 115 网盘/MP 下载计数徽章位置，哥哥定），计数徽章移「转存记录」标题旁；搜索框大小不变（200px×32px，与一键洗版同长），点搜索不触发展开/收起，表格收起时输入回车自动展开看结果。"
+    }
+  },
+  "SubscribeAssistantPlus": {
+    "author": "InfinityPacer（原作者）/ 本地 fork",
+    "description": "多场景管理订阅，实现订阅全生命周期管理。本地自用版，fork 自 InfinityPacer 的订阅助手（增强版）SubscribeAssistantEnhanced v0.7.15，改名隔离并含三处修复，见插件目录 FORK.md。",
+    "history": {
+      "v1.1.0": "Phase 2A TMDB 缓存减负与文案对齐：① run_no_download_check 前置短路（未启用或近期有下载记录直接跳过，零外调）；② _recognize_mediainfo 默认改用 cache=True 并叠加 6h 进程内 TTL 缓存与 15m 异常退避冷却，run_meta_check 增加单轮 tmdb_episodes 复用缓存，压降 >90% 无效 TMDB 外调与超时 ERROR；③ 对齐配置页 pending/pause 联动说明及无下载通知措辞。",
+      "v1.0.7": "Phase 1 止血与安全加固：①parse_date 兼容豆瓣括号后缀与时间戳，电影缺精确上映日时按历史年份/活跃记录豁免避免老片误判 pre_air 暂停；②用户手动恢复 S→R 自动写入 48h 同原因防打回保护窗口；③PendingStateCoordinator.mark_active 严格禁止覆盖 S 暂停态（含 DB 复核），系统暂停覆盖保留在途 transfer_pending 追踪，并增加 transfer_pending 3h 兜底安全超时；④priority_baselines 种子键对含 passkey/token 的 URL 做 sha256 脱敏哈希（R-08 安全修复），兼顾存量键回滚与自动清洗。",
+      "v1.0.6": "洗版锚点治本：锚点缺失按最早活动（下载记录/last_update）起算不随巡检漂移，全集/电影洗版媒体识别失败也起锚判到期",
+      "v1.0.0": "首版：fork 自 InfinityPacer/MoviePilot-Plugins SubscribeAssistantEnhanced v0.7.15，改名为 SubscribeAssistantPlus（订阅助手（自用版）），类名/配置前缀/前端联邦名/summary 接口路径/guard source 全量改名隔离，图标改本地文件；三处修复：①未入库电影（无下载记录且 note 为空）洗版时限不计时、不写锚点，存量锚点忽略，首次有下载记录或入库后才起算；②分集洗版时限检查跳过待定（P）态；③用户名自动暂停受 pause_enhanced_enabled 总开关控制。协议 GPL-3.0，来源与改动清单见 FORK.md。",
+      "v1.0.1": "细化修复②：分集洗版时限不再一律跳过待定（P）态，仅 guard_veto（完成前观察，如后面还有新集要播）跳过结案防漏追，多来源含 guard_veto 时保护优先；download_pending、pending_judge 等其他待定原因到期照常结案。"
+    },
+    "icon": "https://raw.githubusercontent.com/TheOne-668/MoviePilot-Plugins/main/icons/subscribeassistantplus.svg",
+    "labels": "订阅,洗版,工具",
+    "level": 1,
+    "name": "订阅助手（自用版）",
+    "system_version": ">=3.2.14",
+    "version": "1.1.0"
+  },
+  "EmbyRefreshPlus": {
+    "name": "Emby精准刷新增强",
+    "description": "整理完成后通知 Emby 重扫对应目录：优先用配置的路径映射，其次按媒体身份取条目自身路径，都不依赖全库扫描。",
+    "labels": "媒体服务器,Emby,整理",
+    "version": "1.8.7",
+    "icon": "https://raw.githubusercontent.com/TheOne-668/MoviePilot-Plugins/main/icons/embyrefreshplus.svg",
+    "author": "TheOne-668",
+    "level": 1,
+    "system_version": ">=3.2.0",
+    "history": {
+      "v1.8.7": "历史保留天数改为可设置：设置页新增「历史保留（天）」（默认 30，可设 1–365，带 7/30/90/180 天快捷按钮）；最近事件与刷新请求按设置天数清理，改小保存后立即清掉更早记录，详情页「近X天事件」统计跟随设置。",
+      "v1.8.6": "修复插件图标显示默认拼图：plugin_icon 与 package icon 由裸文件名改完整 raw URL。裸文件名会被 MP 前端从内置图标库取图，定制图标不在库里必然 404 显示拼图；完整 URL 前端原样使用。",
+      "v1.8.5": "修复点「测试映射」页面闪烁：详情页 events 按钮点击会弹全屏「正在处理」遮罩并整页重渲染；测试映射是纯查询，改为原地请求、结果直接显示在按钮旁，页面不动。事件条目里的「测试这一条的映射」同样处理。",
+      "v1.8.4": "持久化改为按时间保留近一个月（30 天）：最近事件与刷新请求不再只留 20 条，批量整理不会冲掉历史；页面/接口展示最近 100 条并显示近 30 天总数，另加 1000 条安全上限防失控。手动刷新无路径时只重放最近一次整理，不整月重放。",
+      "v1.8.3": "修复入库回查误判未入库、重试队列堆积：整理事件 title 是源文件名，此前拿它当 SearchTerm 搜 Emby 永远搜不到；改为有 TMDB ID 时按 AnyProviderIdEquals 精确查、没有时用整理目录名搜。源文件已备份删除的条目也能靠 STRM/CD2 库内条目回查确认，不再无谓重试。"
+    }
+  }
+}
