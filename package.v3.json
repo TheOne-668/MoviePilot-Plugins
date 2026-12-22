@@ -1,7 +1,7 @@
 {
   "MpTtdLink": {
     "name": "MP-TTD联动",
-    "version": "2.6.53",
+    "version": "2.6.54",
     "description": "与 ttd-toolbox（MP-TTD联动工具箱）成对、配合订阅助手自用版：联动 MP 与 TTD 订阅，统一认领账本与三层选片漏斗、零积分三尺合一洗版、Emby 三阶段验真与 5 阶段存储追踪（本地/网盘/STRM）、统一整合通知与全通用自定义配置。",
     "labels": "工具,订阅",
     "level": 1,
@@ -9,6 +9,7 @@
     "author": "TheOne-668",
     "system_version": ">=3.1.8",
     "history": {
+      "v2.6.54": "洗版来源修正+触发细化+卡片假状态修复：①洗版通知来源去掉「· 洗版」后缀、只显「渠道 · 站点」，DownloadAdded 丢上下文时回查 claim 锁定渠道，无证据不猜；②TG 通知来源行统一「渠道 · 详情 · 触发」（如 MP搜索 · 高清杜比 · 定时检查），MP/TTD/频道监控/手动链接/115网盘触发全细化，悬浮窗触发方式与 TG 同值；③海报墙卡片新E 不回退 total、已完结须无缺集无待播且已播已知，缺集显已播缺集不再假显已完结/新E51，前端新 chunk 且保留上一版整套哈希文件。",
       "v2.6.50": "v2.6.50 七项修复批（框架不变，哥哥 2026-12-22 批准提前修复）：①一键补全方案E：MP/TTD同池分集混搭+做种健康门控（低做种整包不再压高做种单集）+失败/停滞自动替补链（至多2轮、涨分停下等确认）+claims超时/停滞回滚note与优先级、在途判定认释放集自愈；②渠道看触发行为：Re0频道帖=频道监控、TTD主动搜到=TTD搜索，MP下载阶段认MP-RSS，来源简化「渠道 · 站点」，存量展示层重分类（claims事实层只读）；③新增订阅自动判断全开：同名异版高风险体检+自动追加异版英文原名排除词（可删撤销）+候选年份校验+整包集数超订阅总集数硬拦截；④原站选站高置信启用：官组映射优先小组首发原站、其次馒头，原站做种<20且馒头≥1.5倍或多≥5换馒头，原站≥20不换，未知组不猜；⑤HDR Vivid与HDR10同档不单独洗版，解析统一认HDR.Vivid等写法与菁彩，通知如实双标；⑥已在库STRM集数实文件整理标「实体化入库」区分真新集，整包防抖合并一条不刷屏；⑦前端混搭方案按钮与渠道筛选同口径。",
       "v2.6.49": "v2.6.49 来源选项修复：来源选项与列表同源改扫 90 天 historyMerged（原只扫近7天快照，彩虹岛/天空/憨憨等旧站点漏显），白名单只做渠道类别过滤不写死站名；渠道「全部」隐藏来源行，选具体渠道才显示。含 v2.6.48 修复批：电影刷新、重复去重、渠道误标、来源白名单、旧称同步、终态隐藏。",
       "v2.6.48": "v2.6.48 修复批（框架不变）：①电影直转整理/claim VERIFIED 接入事件触发快照刷新（整理监视含电影目标，肖申克空窗 18 分钟根因）；②同 claim 同文件记录去重（保留带画质行，另一行默认隐藏，洗版双版不隐藏）；③渠道分类 MP 下载证据优先于 115 整理阶段，纯 MP-PT 不再误标 TTD搜索（存量展示层重分类，事实层不动，多来源构成保持）；④前端来源选项按渠道联动白名单（TTD搜索只观影/Re0/扣积分恒末位，MP 只 PT 站点+多站，频道监控只频道名，全部显全部来源）；⑤记录 source/source_cat 旧称「主动订阅」同步为 TTD搜索（首次订阅/新增订阅与 TG 通知表述保留）；⑥终态（已删除/失败/ignored/unrecognized）默认隐藏、筛选时可见。",
@@ -297,18 +298,24 @@
     "author": "InfinityPacer（原作者）/ 本地 fork",
     "description": "多场景管理订阅，实现订阅全生命周期管理。本地自用版，fork 自 InfinityPacer 的订阅助手（增强版）SubscribeAssistantEnhanced v0.7.15，改名隔离并含三处修复，见插件目录 FORK.md。",
     "history": {
+      "v1.1.2": "膨胀封顶真实形态修正+manual锁定：真实TMDB为E01-E20全有日期（E20非finale）、唯一finale在无日期尾集E46，v1.1.1封顶未命中致恢复后又扩回51。新增有日期前缀封顶路径（连续有日期覆盖到C、C后整段无日期尾集、无未来日期、已下载齐、超7天冷却封顶到C；finale紧挨前缀不封）；manual=1且lack=0已下载齐全不被膨胀季集数冲开扩集，在追照常扩，尾集出现日期自动解锁。",
+      "v1.1.1": "TMDB 集数膨胀假缺集修复：《现在就出发》S04 正片 finale E20 已齐、TMDB 把加更/纯享/花絮编进同季至 51 集（E21-E51 全无播出日期），只扩不缩同步与 MP 本体刷新把 total 扩到 51 缺 31 集永不完结，且已齐 20 集仍被 pre_air「开播日期未知」暂停。①集数同步扩集前查分集表，命中全部证据门槛（finale 后≥3 集尾集全无日期、全季无未来日期且最后有日期集超冷却期 14 天、start..finale 已下载齐全）时封顶到 finale，存量膨胀 total 缩回封顶并置 manual_total_episode=1 防 MP 本体再扩，尾集出现日期自动解除封顶恢复扩集；②完成信号封顶感知：无日期尾集不算未来集、封顶 finale 命中 E:finale_inflated_tail；③pre_air 已有下载证据的剧集不再因开播日期未知暂停。真连载有未来日期/next 集、中间缺集、冷却期内均不封顶。",
       "v1.1.0": "Phase 2A TMDB 缓存减负与文案对齐：① run_no_download_check 前置短路（未启用或近期有下载记录直接跳过，零外调）；② _recognize_mediainfo 默认改用 cache=True 并叠加 6h 进程内 TTL 缓存与 15m 异常退避冷却，run_meta_check 增加单轮 tmdb_episodes 复用缓存，压降 >90% 无效 TMDB 外调与超时 ERROR；③ 对齐配置页 pending/pause 联动说明及无下载通知措辞。",
       "v1.0.7": "Phase 1 止血与安全加固：①parse_date 兼容豆瓣括号后缀与时间戳，电影缺精确上映日时按历史年份/活跃记录豁免避免老片误判 pre_air 暂停；②用户手动恢复 S→R 自动写入 48h 同原因防打回保护窗口；③PendingStateCoordinator.mark_active 严格禁止覆盖 S 暂停态（含 DB 复核），系统暂停覆盖保留在途 transfer_pending 追踪，并增加 transfer_pending 3h 兜底安全超时；④priority_baselines 种子键对含 passkey/token 的 URL 做 sha256 脱敏哈希（R-08 安全修复），兼顾存量键回滚与自动清洗。",
       "v1.0.6": "洗版锚点治本：锚点缺失按最早活动（下载记录/last_update）起算不随巡检漂移，全集/电影洗版媒体识别失败也起锚判到期",
       "v1.0.0": "首版：fork 自 InfinityPacer/MoviePilot-Plugins SubscribeAssistantEnhanced v0.7.15，改名为 SubscribeAssistantPlus（订阅助手（自用版）），类名/配置前缀/前端联邦名/summary 接口路径/guard source 全量改名隔离，图标改本地文件；三处修复：①未入库电影（无下载记录且 note 为空）洗版时限不计时、不写锚点，存量锚点忽略，首次有下载记录或入库后才起算；②分集洗版时限检查跳过待定（P）态；③用户名自动暂停受 pause_enhanced_enabled 总开关控制。协议 GPL-3.0，来源与改动清单见 FORK.md。",
-      "v1.0.1": "细化修复②：分集洗版时限不再一律跳过待定（P）态，仅 guard_veto（完成前观察，如后面还有新集要播）跳过结案防漏追，多来源含 guard_veto 时保护优先；download_pending、pending_judge 等其他待定原因到期照常结案。"
+      "v1.0.1": "细化修复②：分集洗版时限不再一律跳过待定（P）态，仅 guard_veto（完成前观察，如后面还有新集要播）跳过结案防漏追，多来源含 guard_veto 时保护优先；download_pending、pending_judge 等其他待定原因到期照常结案。",
+      "v1.0.2": "新增 TMDB 季集数→订阅 total_episode 只扩不缩同步（自 MpTtdLink 搬家，语义不变：全部状态 TV 订阅、只认 themoviedb 身份、取 seasons episode_count、manual 不豁免、写前重读复核写后核对、单条异常跳过）；配置开关 tmdb_total_episode_sync_enabled 默认开，间隔 tmdb_total_episode_sync_interval_hours 默认 6 小时、范围 1–72 小时可调（旧 MpTtdLink 为每周一轮），独立 interval job + 加载后首轮，改配置热重载生效。",
+      "v1.0.3": "修复电影洗版被 MP 直接判完成：MP 对电影洗版以 current_priority==100 判完成，TTD 转存入库电影优先级提交即记 100 会跳过 7 天洗版期移入历史（如《心迷宫之三重罪》）。完成守卫新增电影洗版时限拦截：best_version_movie_remaining_days 配置内未满时限否决完成且不进待定，保留订阅继续洗版；时限到期由洗版巡检标记后放行；时限为 0（不限）不拦截。",
+      "v1.0.4": "电影洗版时限区分判定状态：current_priority>=100 已判定洗版完成（顶档）默认 3 天（新配置 best_version_movie_top_remaining_days，0=不限），未判定完成仍用 best_version_movie_remaining_days 配置 7 天；完成守卫与洗版巡检共用同一区分口径。",
+      "v1.0.5": "新增转存待定来源transfer_pending（哥哥2026-12-20批准，配MpTtdLink v2.5.66）：MpTtdLink经PluginAction事件登记/解除，原因转存待入库，与download_pending/guard_veto/pending_judge多来源仲裁，任一来源未解除保持P、解除不误释放其他来源；记录已提交集与提交时间，暂停S不被覆盖；待定释放巡检不再对仅下载/转存待定误走判定器复核。"
     },
-    "icon": "https://raw.githubusercontent.com/TheOne-668/MoviePilot-Plugins/main/icons/subscribeassistantplus.svg",
+    "icon": "subscribeassistantplus.png",
     "labels": "订阅,洗版,工具",
     "level": 1,
     "name": "订阅助手（自用版）",
     "system_version": ">=3.2.14",
-    "version": "1.1.0"
+    "version": "1.1.2"
   },
   "EmbyRefreshPlus": {
     "name": "Emby精准刷新增强",

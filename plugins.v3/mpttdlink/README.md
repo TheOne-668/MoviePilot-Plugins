@@ -2,7 +2,7 @@
 
 **让 MoviePilot 与 TgtoDrive 真正联动起来：订阅只在 MP 里管，网盘与 PT 两条通道统一选片、统一认领、统一记账，入库后自动回写与通知。**
 
-现行版本：MP 侧 **v2.6.53** · TTD 侧工具箱 **v2.4.7** · 订阅助手自用版 **v1.1.0**（配合使用）
+现行版本：MP 侧 **v2.6.54** · TTD 侧工具箱 **v2.4.7** · 订阅助手自用版 **v1.1.0**（配合使用）
 
 MoviePilot 擅长订阅管理与 PT 下载，TgtoDrive（TTD）擅长网盘搜索与转存，但两者各管一段时很容易出问题：同一集两边重复下、Re0 积分重复扣、网盘转存了 MP 却不知道、洗版把好版本换成差版本、记录里同一份资源出现好几行分不清最初来源。MpTtdLink 就是中间的统一决策层：
 
@@ -156,7 +156,7 @@ Emby 真正扫到实文件后发整合通知（不是下载/转存完成就报�
 
 ### 工程结构
 
-- 后端：入口 `__init__.py` + 9 个子包（`core/`、`db/`、`ledger/`、`wash/`、`scoring/`、`funnel/`、`gateway/`、`verifier/`、`notify/`）；当前版本 `2.6.53`，与 `package.v3.json` 的 `version` 对碰（单测守卫）。
+- 后端：入口 `__init__.py` + 9 个子包（`core/`、`db/`、`ledger/`、`wash/`、`scoring/`、`funnel/`、`gateway/`、`verifier/`、`notify/`）；当前版本 `2.6.54`，与 `package.v3.json` 的 `version` 对碰（单测守卫）。
 - 前端：完整 Vue 3 + Vuetify 3 + Vite + Module Federation 工程，源码在 `frontend/src`（`AppPage.vue` 顶层容器、`Page.vue`/`Config.vue` 联邦暴露、`components/` 各卡片组件）；改界面改源码，不要手改构建产物。早期「产物即源码」阶段已结束，旧文档中的 chunk 名与部署脚本流程均已过时。
 - 构建产物在 `frontend/dist/assets/`，部署时整套同步到插件根 `dist/assets/`（MP 实际 served 的是插件根 `dist/`，不是 `frontend/dist/`），并同步宿主与容器两处副本；产物文件名带内容哈希，改名/升版必须整套文件（remoteEntry + expose JS/CSS）一起同步，部署后核对 served 的 `remoteEntry.js` 引用的 expose/CSS 真实存在且三处 md5 一致。
 - 改界面 → 只动 `frontend/src/`，构建同步 dist 后不用重启 MP；改接口/数据 → 改后端，**必须重启 MP 容器**，并清两处 `__pycache__` 后查日志确认加载版本。

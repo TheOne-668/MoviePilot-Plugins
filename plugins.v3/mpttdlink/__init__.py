@@ -826,6 +826,118 @@ def _simple_source_label(origin: Any, channel: Any = "") -> str:
     return cat or detail
 
 
+# ---- 2.6.54 触发细化（哥哥 2026-12-22 定）：TG 来源行
+# 「渠道 · 详情 · 触发」（如 MP搜索 · 高清杜比 · 定时检查），
+# 悬浮窗「触发方式」同值。触发只认证据：MP activity source
+# （new/fallback/manual/targeted）、插件执行入口、TTD
+# trigger_type（scheduled/manual）、claim owner；无证据不猜，
+# 旧粗文案在展示层归一为明确值，claims 事实层不回写。
+_MP_SEARCH_TRIGGER = {
+    "new": "新增订阅搜索", "fallback": "定时检查",
+    "manual": "手动订阅搜索", "targeted": "定向补搜",
+    "automatic": "自动订阅搜索", "search": "自动订阅搜索",
+    "resume": "队列恢复搜索", "inline": "自动订阅搜索",
+}
+_OWNER_TRIGGER = {
+    "wash_execute": "一键洗版", "auto_gapfill": "首次订阅自动补全",
+    "movie_oneshot": "电影一次性搜索", "selection_driver": "选片执行",
+    "re0_gate": "频道新帖", "gapfill_execute": "补全执行",
+}
+_EXPLICIT_TRIGGERS = {
+    "新增订阅搜索", "定时检查", "手动订阅搜索", "定向补搜",
+    "自动订阅搜索", "队列恢复搜索", "手动搜索下载", "首次订阅自动补全",
+    "一键补全", "一键洗版", "停滞替补", "补全执行", "选片执行",
+    "电影一次性搜索", "插件直提", "RSS推送", "手动RSS刷新",
+    "TTD定时检查", "TTD手动检查", "订阅搜索", "频道新帖",
+    "手动提交链接", "机器人提交链接", "存量整理", "分享整理",
+    "网盘整理", "分享扫描", "一键洗版执行",
+}
+
+
+def _explicit_trigger_label(trigger_detail: Any = "",
+                            trigger_type: Any = "",
+                            owner: Any = "",
+                            activity_source: Any = "") -> str:
+    """粗触发文案/证据 → 明确触发值；无证据返回空（不猜）。"""
+    d = str(trigger_detail or "").strip()
+    t = str(trigger_type or "").strip().lower()
+    o = str(owner or "").strip().lower()
+    a = str(activity_source or "").strip().lower()
+    if d in _EXPLICIT_TRIGGERS:
+        return d
+    m = re.match(r"定期/手动搜索[（(]([^）)]+)[）)]", d)
+    if m:
+        return _MP_SEARCH_TRIGGER.get(m.group(1).strip().lower(),
+                                      "自动订阅搜索")
+    if d.startswith("插件直提"):
+        return _OWNER_TRIGGER.get(o, "插件直提")
+    if d in ("定期/手动搜索", "定期/手动搜索（订阅洗版/补全）"):
+        return _MP_SEARCH_TRIGGER.get(a, "自动订阅搜索")
+    if d in ("RSS 推送", "RSS推送"):
+        return "手动RSS刷新" if a == "manual" else "RSS推送"
+    if d in ("频道新帖命中", "频道新帖"):
+        return "频道新帖"
+    if d in ("手动提交", "手动提交链接"):
+        return "手动提交链接"
+    if d in ("非联动存量整理", "存量整理"):
+        return "存量整理"
+    if d in ("TTD 搜索转存", "TTD搜索转存", "订阅搜索"):
+        if t == "scheduled":
+            return "TTD定时检查"
+        if t == "manual":
+            return "TTD手动检查"
+        return _OWNER_TRIGGER.get(o, "订阅搜索")
+    if d and d not in ("触发方式：未知", "未知"):
+        return d
+    if t == "scheduled":
+        return "TTD定时检查"
+    if t == "manual" and o not in ("mp_download_added",):
+        return "TTD手动检查"
+    if t in ("channel_monitor", "re0_gate"):
+        return "频道新帖"
+    if t == "rss_refresh":
+        return "手动RSS刷新" if a == "manual" else "RSS推送"
+    if t == "mp_search":
+        return _MP_SEARCH_TRIGGER.get(a, "自动订阅搜索")
+    if t == "plugin_direct":
+        return _OWNER_TRIGGER.get(o, "插件直提")
+    if t == "stock":
+        return "存量整理"
+    return _OWNER_TRIGGER.get(o, "")
+
+
+def _source_label_with_trigger(origin: Any, detail: Any = "",
+                               trigger: Any = "") -> str:
+    """TG 来源行：渠道 · 详情 · 触发；触发与详情/渠道同名不重复，
+    无触发证据只显渠道 · 详情（旧口径）。"""
+    base = _simple_source_label(origin, detail)
+    trig = _explicit_trigger_label(trigger)
+    if not trig or trig == str(detail or "").strip() \
+            or base.endswith("· " + trig) or base == trig:
+        return base
+    return "%s · %s" % (base, trig) if base else trig
+
+
+def _cand_trigger_label(cand: Any, origin: Any = "") -> str:
+    """TTD 候选触发：trigger_type scheduled=TTD定时检查、
+    manual=TTD手动检查（手动检查≠手动链接）、频道=频道新帖、
+    手动链接=手动提交链接；无证据按最初来源兜底不猜细分。"""
+    c = cand if isinstance(cand, dict) else {}
+    trig = _explicit_trigger_label(
+        c.get("trigger_detail"), c.get("trigger_type"),
+        c.get("owner") or c.get("claim_owner"))
+    if trig:
+        return trig
+    o = str(origin or "").strip()
+    if o == "频道监控":
+        return "频道新帖"
+    if o == "手动链接":
+        return "手动提交链接"
+    if o in ("主动订阅", "TTD搜索"):
+        return "订阅搜索"
+    return ""
+
+
 def _three_layer_source(mode: str, origin: str, channel: str = "") -> str:
     """兼容旧调用名：mode（入库方式）不再展示，只输出简化来源
     「渠道 · 详情」（见 _simple_source_label）。"""
@@ -969,17 +1081,21 @@ def _classify_origin_channel(ev: Any = None) -> Dict[str, str]:
         if code == "channel_monitor" and not detail:
             detail = _channel_name_from_message_url(
                 snap.get("message_url"), snap.get("channel_title"))
-        return _channel_result(code, str(snap.get("trigger_type") or ""),
-                               str(snap.get("trigger_detail") or ""), detail)
+        return _channel_result(
+            code, str(snap.get("trigger_type") or ""),
+            _explicit_trigger_label(
+                snap.get("trigger_detail"), snap.get("trigger_type"),
+                claim.get("owner")), detail)
     if e.get("manual"):
-        return _channel_result("manual_link", "manual",
-                               str(e.get("trigger_detail") or "手动提交"),
-                               sub or "机器人")
+        return _channel_result(
+            "manual_link", "manual",
+            _explicit_trigger_label(e.get("trigger_detail"))
+            or "手动提交链接", sub or "机器人")
     if e.get("channel_name") is not None or e.get("message_url"):
         name = _channel_name_from_message_url(
             e.get("message_url"), e.get("channel_name") or sub)
         return _channel_result("channel_monitor", "channel_monitor",
-                               "频道新帖命中", name)
+                               "频道新帖", name)
     # 2.6.48 红线：MP 下载证据优先于 TTD/115 整理阶段——最初来源
     # 不被整理方式覆盖（MP 下载→传 115→115 网盘整理仍是 MP-PT，
     # 8 条纯 MP-PT 曾因 is_ttd_history 误标 ttd_search）。
@@ -987,26 +1103,37 @@ def _classify_origin_channel(ev: Any = None) -> Dict[str, str]:
         site = str(e.get("site") or sub or "").strip()
         act = str(e.get("activity") or "").strip().lower()
         if e.get("plugin_direct"):
-            return _channel_result("mp_search", "plugin_direct",
-                                   "插件直提（首次订阅/补全/洗版）", site)
+            return _channel_result(
+                "mp_search", "plugin_direct",
+                _explicit_trigger_label(e.get("trigger_detail"))
+                or "插件直提", site)
         if str(e.get("note_source") or "").strip() == "Manual":
             return _channel_result("mp_search", "manual",
                                    "手动搜索下载", site)
         if act in ("refresh", "rss", "rss_refresh", "rss_monitor"):
-            return _channel_result("mp_rss", "rss_refresh",
-                                   "RSS 推送", site)
+            return _channel_result(
+                "mp_rss", "rss_refresh",
+                "手动RSS刷新" if str(e.get("activity_source") or "")
+                .strip().lower() == "manual" else "RSS推送", site)
         if act in ("search", "mp_search", "manual_search"):
-            return _channel_result("mp_search", "mp_search",
-                                   "定期/手动搜索", site)
+            return _channel_result(
+                "mp_search", "mp_search",
+                _MP_SEARCH_TRIGGER.get(
+                    str(e.get("activity_source") or "").strip().lower(),
+                    "自动订阅搜索"), site)
         return _channel_result("unknown", "unknown", "触发方式：未知", site)
     if e.get("ttd"):
-        return _channel_result("ttd_search",
-                               str(e.get("trigger_type") or "ttd_search"),
-                               str(e.get("trigger_detail") or "TTD 搜索转存"),
-                               str(e.get("platform") or sub or "").strip())
+        return _channel_result(
+            "ttd_search", str(e.get("trigger_type") or "ttd_search"),
+            _explicit_trigger_label(e.get("trigger_detail"),
+                                    e.get("trigger_type"),
+                                    e.get("owner")) or "订阅搜索",
+            str(e.get("platform") or sub or "").strip())
     if e.get("stock"):
-        return _channel_result("pan115_stock", "stock",
-                               "非联动存量整理", sub or "115存量")
+        return _channel_result(
+            "pan115_stock", "stock",
+            sub if sub in ("分享整理", "网盘整理") else "存量整理",
+            sub or "115存量")
     return _channel_result("unknown", "unknown", "触发方式：未知", sub)
 
 
@@ -1041,11 +1168,11 @@ def _reclassify_legacy_channel_records(records) -> Dict[str, Any]:
         cls = None
         if owner == "re0_gate" or trig in ("channel_monitor", "re0_gate"):
             cls = _channel_result("channel_monitor", "channel_monitor",
-                                  "频道新帖命中", sub or "Re0")
+                                  "频道新帖", sub or "Re0")
         elif act in ("refresh", "rss", "rss_refresh") and \
                 str(rec.get("origin_channel") or "") in (
                     "unknown", "mp_search", ""):
-            cls = _channel_result("mp_rss", "rss_refresh", "RSS 推送", sub)
+            cls = _channel_result("mp_rss", "rss_refresh", "RSS推送", sub)
         if cls and cls["origin_channel"] != rec.get("origin_channel"):
             rec.update(cls)
             rec["source_cat"] = cls["display_cat"]
@@ -1199,7 +1326,7 @@ class MpTtdLink(_PluginBase):
     # 插件图标
     plugin_icon = "mpttdlink.png"
     # 插件版本
-    plugin_version = "2.6.53"
+    plugin_version = "2.6.54"
     # 插件作者
     plugin_author = "TheOne-668"
     # 作者主页
@@ -1619,8 +1746,9 @@ class MpTtdLink(_PluginBase):
             "origin_channel": _oc,
             "trigger_type": trigger_type or (
                 "ttd_search" if _oc == "ttd_search" else "unknown"),
-            "trigger_detail": trigger_detail or (
-                "TTD 搜索转存" if _oc == "ttd_search" else "触发方式：未知"),
+            "trigger_detail": _explicit_trigger_label(
+                trigger_detail, trigger_type, owner) or (
+                "订阅搜索" if _oc == "ttd_search" else "触发方式：未知"),
             "origin_detail": _od,
             "origin": f"{engine}/{chan}",
             "title": str(title or "")[:120],
@@ -2109,7 +2237,8 @@ class MpTtdLink(_PluginBase):
             _cat = (_cls.get("display_cat")
                     if _cls.get("origin_channel") in ("mp_search", "mp_rss")
                     else "MP-PT")
-            label = f"{_cat} · {site}" if site else _cat
+            label = _source_label_with_trigger(
+                _cat, site, _cls.get("trigger_detail"))
             return {"source_cat": _cat, "source_sub": site,
                     "source": label, "origin_source": label, **_cls,
                     "origin_detail": site}
@@ -2123,9 +2252,10 @@ class MpTtdLink(_PluginBase):
         _cls = _classify_origin_channel({"claim": claim, "sub": chan})
         if _cls["origin_channel"] == "unknown":
             _cls = _channel_result("ttd_search", "ttd_search",
-                                   "TTD 搜索转存", chan)
+                                   "订阅搜索", chan)
         _cat = _cls["display_cat"]
-        label = _simple_source_label(_cat, chan)
+        label = _source_label_with_trigger(
+            _cat, chan, _cls.get("trigger_detail"))
         return {"source_cat": _cat, "source_sub": chan,
                 "source": label, "origin_source": label, **_cls,
                 "origin_detail": chan}
@@ -2191,18 +2321,26 @@ class MpTtdLink(_PluginBase):
                     cls = _classify_origin_channel({
                         "mp": True, "site": sub,
                         "plugin_direct": bool(rec.get("plugin_direct")),
+                        "trigger_detail": rec.get("trigger_detail") or "",
                         "note_source": rec.get("note_source") or "",
+                        "activity_source": rec.get("activity_source") or "",
                         "activity": rec.get("subscription_activity") or ""})
                 elif cat in ("主动订阅", "TTD搜索") or "主动订阅" in src \
                         or "TTD搜索" in src \
                         or rec.get("is_ttd_history"):
-                    cls = _classify_origin_channel(
-                        {"ttd": True, "platform": sub})
+                    cls = _classify_origin_channel({
+                        "ttd": True, "platform": sub,
+                        "trigger_type": rec.get("trigger_type") or "",
+                        "trigger_detail": rec.get("trigger_detail") or "",
+                        "owner": rec.get("owner")
+                        or rec.get("claim_owner") or ""})
                 elif rec.get("channel") == "pt":
                     cls = _classify_origin_channel({
                         "mp": True, "site": sub,
                         "plugin_direct": bool(rec.get("plugin_direct")),
+                        "trigger_detail": rec.get("trigger_detail") or "",
                         "note_source": rec.get("note_source") or "",
+                        "activity_source": rec.get("activity_source") or "",
                         "activity": rec.get("subscription_activity") or ""})
                 elif cat in ("115", "115存量", "115网盘") \
                         or "115存量" in src or "自分享" in src:
@@ -9601,7 +9739,7 @@ class MpTtdLink(_PluginBase):
                 "付费涨分不自动执行，请在一键补全候选表确认。",
                 category="alert")
             return
-        ctx = self._gapfill_exec_ctx(True, True)
+        ctx = self._gapfill_exec_ctx(True, True, trigger="停滞替补")
         result = self._gapfill_execute_resources(plan, "mixed", resources, ctx)
         result = self._gapfill_execute_substitutes(plan, "mixed", result, ctx)
         logger.info(f"MpTtdLink《{title}》停滞替补执行完成 "
@@ -10885,15 +11023,22 @@ class MpTtdLink(_PluginBase):
             _sub_dl_all = sub_dl if isinstance(sub_dl, dict) else {}
             if _sub_dl_all.get("trigger_type") == "plugin_direct" \
                     or _sub_dl_all.get("origin_channel") == "mp_search":
-                _oc, _tt, _td = ("mp_search", "plugin_direct",
-                                 "插件直提（首次订阅/补全/洗版）")
+                _oc, _tt, _td = (
+                    "mp_search", "plugin_direct",
+                    _explicit_trigger_label(
+                        _sub_dl_all.get("trigger_detail")) or "插件直提")
             elif origin.strip() == "Manual":
                 _oc, _tt, _td = "mp_search", "manual", "手动搜索下载"
             elif _act_kind == "refresh":
-                _oc, _tt, _td = "mp_rss", "rss_refresh", "RSS 推送"
+                _oc, _tt, _td = (
+                    "mp_rss", "rss_refresh",
+                    "手动RSS刷新" if _act_source == "manual"
+                    else "RSS推送")
             elif _act_kind == "search":
-                _oc, _tt, _td = ("mp_search", "mp_search",
-                                 f"定期/手动搜索（{_act_source or 'search'}）")
+                _oc, _tt, _td = (
+                    "mp_search", "mp_search",
+                    _MP_SEARCH_TRIGGER.get(_act_source,
+                                           "自动订阅搜索"))
             else:
                 _oc, _tt, _td = "unknown", "unknown", "触发方式：未知"
             res = self._v2_gateway().intercept_mp_resource_download(
@@ -11385,16 +11530,27 @@ class MpTtdLink(_PluginBase):
                             in ("search", "mp_search"))
                         else "unknown"),
                     create_trigger_detail=(
-                        "插件直提（首次订阅/补全/洗版）"
+                        _explicit_trigger_label(
+                            _info.get("trigger_detail"))
+                        or "插件直提"
                         if _info.get("plugin_direct")
                         else "手动搜索下载"
                         if _info.get("source") == "Manual"
-                        else "RSS 推送"
+                        else "手动RSS刷新"
+                        if str(_info.get("activity_source") or "")
+                        .lower() == "manual" and (
+                            _info.get("origin_channel") == "mp_rss"
+                            or str(_info.get("subscription_activity")
+                                   or "").lower()
+                            in ("refresh", "rss", "rss_refresh"))
+                        else "RSS推送"
                         if (_info.get("origin_channel") == "mp_rss"
                             or str(_info.get("subscription_activity")
                                    or "").lower()
                             in ("refresh", "rss", "rss_refresh"))
-                        else "定期/手动搜索（订阅洗版/补全）"
+                        else _MP_SEARCH_TRIGGER.get(
+                            str(_info.get("activity_source") or "")
+                            .lower(), "自动订阅搜索")
                         if (_info.get("origin_channel") == "mp_search"
                             or str(_info.get("subscription_activity")
                                    or "").lower()
@@ -14815,7 +14971,7 @@ class MpTtdLink(_PluginBase):
                         "🕐 时间：%s\n📺 季集：%s\n"
                         "❗ 原因：转存后 2 小时无整理成功记录（含未识别），"
                         "已解除待定恢复监控，已写标记释放回缺集池重新补缺\n"
-                        "📡 来源：TTD搜索" % (
+                        "📡 来源：TTD搜索 · 订阅搜索" % (
                             datetime.now(_CST_TZ).strftime(
                                 "%Y-%m-%d %H:%M:%S"), ep_label),
                         image=poster, category="ingest")
@@ -14974,6 +15130,8 @@ class MpTtdLink(_PluginBase):
                             _ctx.subscription_download = {
                                 "origin_channel": "mp_search",
                                 "trigger_type": "plugin_direct",
+                                "trigger_detail": ctx.get(
+                                    "trigger_label") or "插件直提",
                                 "subscription_id": _sid,
                                 "submission_type": "upgrade" if _up else "initial",
                                 "best_version_full": False,
@@ -15083,6 +15241,7 @@ class MpTtdLink(_PluginBase):
                 engine="ttd_115", channel=self._claim_channel_for_res(res),
                 owner="wash_execute" if ctx.get("purpose") == "wash"
                       else "gapfill_execute",
+                trigger_detail=str(ctx.get("trigger_label") or ""),
                 title=title, res=res, points=eff_pts)
             if _claim_blocked:
                 out["errors"].append(f"《{title}》{label}：{_claim_blocked}")
@@ -15282,10 +15441,13 @@ class MpTtdLink(_PluginBase):
                     "transfers": [], "_read_failed": True}
 
     def _gapfill_exec_ctx(self, has_mp: bool, has_ttd: bool,
-                          purpose: str = "gapfill") -> Dict[str, Any]:
+                          purpose: str = "gapfill",
+                          trigger: str = "") -> Dict[str, Any]:
         ctx: Dict[str, Any] = {
             "search_cache": {}, "downloaded": set(), "transferred": set(),
             "spent": self._spent_for_exec(), "chain": None, "purpose": purpose,
+            "trigger_label": trigger or (
+                "一键洗版" if purpose == "wash" else "一键补全"),
             "SearchChain": None, "DownloadChain": None, "MediaType": None,
         }
         if has_mp:
@@ -16312,7 +16474,8 @@ class MpTtdLink(_PluginBase):
                     break
                 ctx = self._gapfill_exec_ctx(
                     any(c == "mp" for c, _ in sel["selected"]),
-                    any(c == "ttd" for c, _ in sel["selected"]))
+                    any(c == "ttd" for c, _ in sel["selected"]),
+                    trigger="首次订阅自动补全")
                 ttd_sel = [r for c, r in sel["selected"] if c == "ttd"]
                 mp_sel = [r for c, r in sel["selected"] if c == "mp"]
                 failed_any = False
@@ -16483,7 +16646,7 @@ class MpTtdLink(_PluginBase):
                     self._fmt_episode_list({season: sorted(leftover)}),
                     len(leftover)))
             if leftover:
-                lines.append("📡 来源：TTD搜索 · 联动候选")
+                lines.append("📡 来源：TTD搜索 · 联动候选 · 首次订阅自动补全")
             if category:
                 lines.append("📁 分类：%s" % category)
             if leftover:
@@ -16521,15 +16684,19 @@ class MpTtdLink(_PluginBase):
                                                 kind == "movie")))
             if channel == "mp":
                 _site = str(res.get("site_name") or "").strip()
-                source = _simple_source_label("MP搜索", _site)
+                source = _source_label_with_trigger(
+                    "MP搜索", _site, "首次订阅自动补全")
             else:
                 _chan = _channel_label(
                     res.get("source"), res.get("channel_title"),
                     " ".join(str(res.get(k) or "") for k in
                              ("provider", "provider_label")),
                     res.get("resource_url") or res.get("share_url"))
-                source = _simple_source_label(
-                    _notify_origin_display(_origin_label(res, default="主动订阅")), _chan)
+                _org = _origin_label(res, default="主动订阅")
+                source = _source_label_with_trigger(
+                    _notify_origin_display(_org), _chan,
+                    "频道新帖" if _org == "频道监控"
+                    else "首次订阅自动补全")
             lines.append("📡 来源：%s" % source)
             _rname = str(res.get("source_title") or res.get("torrent_name")
                          or res.get("resource_name") or "").strip()
@@ -16587,7 +16754,7 @@ class MpTtdLink(_PluginBase):
             lines.append("🎬 TMDB：%s" % tmdb_id)
         if leftover:
             lines.append("")
-            lines.append("📡 来源：TTD搜索 · 联动候选")
+            lines.append("📡 来源：TTD搜索 · 联动候选 · 首次订阅自动补全")
             if kind == "movie":
                 lines.append(
                     "⚠️ 未补上：已进候选表，MP站点与TTD暂无匹配资源，"
@@ -22738,8 +22905,9 @@ class MpTtdLink(_PluginBase):
                 first_cand.get("resource_url"))
             if _origin == "频道监控" and not _chan:
                 _chan = "115频道"
-            lines.append("📡 来源：%s" % _three_layer_source(
-                "TTD·115网盘整理", _notify_origin_display(_origin), _chan))
+            lines.append("📡 来源：%s" % _source_label_with_trigger(
+                _notify_origin_display(_origin), _chan,
+                _cand_trigger_label(first_cand, _origin)))
             if tmdb_id:
                 lines.append(f"🎬 TMDB：{tmdb_id}")
             # 2.5.7 海报：订阅自带优先，其次复用上面已取的 TMDB
@@ -30629,16 +30797,17 @@ class MpTtdLink(_PluginBase):
                     elif _dl_act in ("refresh", "rss", "rss_refresh"):
                         _full = "MP-RSS"
                 return MpTtdLink._guard_notify_source(
-                    _three_layer_source(
-                        "MP·站点下载", _full,
-                        _fields.get("source_sub") or ""),
+                    _source_label_with_trigger(
+                        _full, _fields.get("source_sub") or "",
+                        _fields.get("trigger_detail")),
                     engine=_engine,
                     downloader=str((dl or {}).get("downloader") or ""),
                     site=_fields.get("source_sub") or "")
             if _engine == "ttd_115":
-                return _simple_source_label(
+                return _source_label_with_trigger(
                     _fields.get("display_cat") or "TTD搜索",
-                    _fields.get("source_sub") or "")
+                    _fields.get("source_sub") or "",
+                    _fields.get("trigger_detail"))
         if path_kind == "mp_local":
             # 2.6.44 TG 同口径：插件直提/Manual=MP-PT 主动搜索；
             # activity refresh=RSS 监控、search=主动搜索；只有订阅
@@ -30658,8 +30827,23 @@ class MpTtdLink(_PluginBase):
             else:
                 sub = "MP-PT"
             site = str((dl or {}).get("site") or "").strip()
+            _dl_trig = _explicit_trigger_label(
+                (dl or {}).get("trigger_detail"),
+                (dl or {}).get("trigger_type"),
+                activity_source=(dl or {}).get("activity_source"))
+            if not _dl_trig:
+                if (dl or {}).get("plugin_direct"):
+                    _dl_trig = "插件直提"
+                elif note_source == "Manual":
+                    _dl_trig = "手动搜索下载"
+                elif sub == "MP-RSS":
+                    _dl_trig = "RSS推送"
+                elif sub == "MP搜索":
+                    _dl_trig = _MP_SEARCH_TRIGGER.get(
+                        str((dl or {}).get("activity_source") or "")
+                        .lower(), "自动订阅搜索")
             return MpTtdLink._guard_notify_source(
-                _three_layer_source("MP·站点下载", sub, site),
+                _source_label_with_trigger(sub, site, _dl_trig),
                 downloader=str((dl or {}).get("downloader") or "qb"),
                 site=site)
         org_path = str((org_rec or {}).get("source_path")
@@ -30686,8 +30870,9 @@ class MpTtdLink(_PluginBase):
                         "MP·站点下载", "MP-PT",
                         str(dl.get("site") or "").strip()),
                     downloader="qb", site=str(dl.get("site") or ""))
-        return _three_layer_source("TTD·115网盘整理",
-                                   _notify_origin_display(origin), channel)
+        return _source_label_with_trigger(
+            _notify_origin_display(origin), channel,
+            _cand_trigger_label(cand, origin))
 
     def _integrated_send_batch(self, items: List[Dict[str, Any]]) -> None:
         """一批同剧同季同来源事件：判定逐集发/跳/洗版，合并一条通知。"""
@@ -31348,22 +31533,30 @@ class MpTtdLink(_PluginBase):
         _dl_activity = ""
         _dl_origin_channel = ""
         _dl_trigger = ""
+        _dl_act_source = ""
+        _dl_trigger_detail = ""
         if isinstance(sub_dl, dict):
             _dl_activity = str(sub_dl.get("subscription_activity")
                                or sub_dl.get("activity") or "").strip()
             _dl_origin_channel = str(
                 sub_dl.get("origin_channel") or "").strip()
             _dl_trigger = str(sub_dl.get("trigger_type") or "").strip()
-        if not _dl_activity:
+            _dl_act_source = str(
+                sub_dl.get("activity_source") or "").strip()
+            _dl_trigger_detail = str(
+                sub_dl.get("trigger_detail") or "").strip()
+        if not _dl_activity or not _dl_act_source:
             try:
                 from app.application.subscription.activity import \
                     current_activity_run as _cur_act_dl
                 _run_dl = _cur_act_dl()
                 if _run_dl is not None:
-                    _dl_activity = str(
+                    _dl_activity = _dl_activity or str(
                         getattr(_run_dl, "kind", "") or "").strip()
+                    _dl_act_source = _dl_act_source or str(
+                        getattr(_run_dl, "source", "") or "").strip()
             except Exception:
-                _dl_activity = ""
+                pass
         # v2.5.70：保留订阅 ID。真实 DownloadAdded 的 media_info 可能是
         # 稀疏对象（只有标题/身份），海报等字段要靠 subscription_id
         # 回查订阅/联动快照补齐，不能只靠 tmdb 反查。
@@ -31404,8 +31597,10 @@ class MpTtdLink(_PluginBase):
             "has_subscription": bool(sub_dl),
             "plugin_direct": _dl_plugin_direct,
             "subscription_activity": _dl_activity,
+            "activity_source": _dl_act_source,
             "origin_channel": _dl_origin_channel,
             "trigger_type": _dl_trigger,
+            "trigger_detail": _dl_trigger_detail,
             "subscription_id": subscription_id,
             "torrent_name": str(_ev_get(torrent, "title") or "").strip(),
             "description": str(_ev_get(torrent, "description") or "").strip(),
@@ -31429,7 +31624,7 @@ class MpTtdLink(_PluginBase):
     def _integrated_download_source(info: Dict[str, Any]) -> Tuple[str, bool]:
         """下载来源行（2.6.44 同口径）：插件直提/Manual=MP-PT
         主动搜索，activity refresh=RSS 监控、search=主动搜索，
-        无触发证据=MP-PT；洗版后缀保留。返回 (来源文本, 是否洗版)。"""
+        无触发证据=MP-PT（通知层再回查 claim 锁定渠道）；来源不拼洗版后缀。返回 (来源文本, 是否洗版)。"""
         site = str(info.get("site") or "").strip()
         source = str(info.get("source") or "").strip()
         act = str(info.get("subscription_activity") or "").lower()
@@ -31448,10 +31643,28 @@ class MpTtdLink(_PluginBase):
             sub = _SIMPLE_CHANNEL_MAP.get(source, source)
         else:
             sub = "MP-PT"
-        label = _simple_source_label(sub, site)
-        if info.get("submission_type") == "upgrade":
-            return (label + " · 洗版", True)
-        return (label, False)
+        _trig_label = _explicit_trigger_label(
+            info.get("trigger_detail"), trig,
+            activity_source=info.get("activity_source"))
+        if not _trig_label:
+            if info.get("plugin_direct"):
+                _trig_label = "插件直提"
+            elif source == "Manual":
+                _trig_label = "手动搜索下载"
+            elif sub == "MP-RSS":
+                _trig_label = ("手动RSS刷新" if str(
+                    info.get("activity_source") or "").lower() == "manual"
+                    else "RSS推送")
+            elif sub == "MP搜索":
+                _trig_label = _MP_SEARCH_TRIGGER.get(
+                    str(info.get("activity_source") or "").lower(),
+                    "自动订阅搜索")
+        label = _source_label_with_trigger(sub, site, _trig_label)
+        # 2.6.54（哥哥 2026-12-22 定）：来源显「渠道 · 站点 · 触发」，
+        # 不再拼「· 洗版」后缀——洗版已在标题第二行「洗版下载」
+        # 与「🔄 洗版」行明示，来源行重复标注与简化定稿不一致
+        # （吞噬星空 E254 实证 MP-PT · 高清杜比 · 洗版）。
+        return (label, info.get("submission_type") == "upgrade")
 
     def _downloadhistory_rows(self, tmdb_id: int,
                               season: int) -> List[Dict[str, Any]]:
@@ -31710,6 +31923,35 @@ class MpTtdLink(_PluginBase):
                 return
             subscribe = self._integrated_download_enrich(info)
             source_label, is_wash = self._integrated_download_source(info)
+            if source_label.startswith("MP-PT"):
+                # 2.6.54：DownloadAdded 事件常丢 activity 上下文
+                # （吞噬星空 E254 实际 MP 搜索洗版却显 MP-PT），
+                # 回查网关拦截时锁定的 claim 渠道（mp_search/
+                # mp_rss），有证据才改显具体渠道，无证据不猜。
+                try:
+                    _eps = info.get("episodes") or []
+                    _rec = {
+                        "tmdb_id": info.get("tmdb_id"),
+                        "kind": info.get("kind") or "tv",
+                        "eps": "S%02d%s" % (
+                            int(info.get("season") or 1),
+                            "".join("E%d" % int(e) for e in _eps)),
+                        "submit_at": datetime.now(_CST_TZ).strftime(
+                            "%Y-%m-%d %H:%M:%S"),
+                    }
+                    _claim = self._claim_for_record(
+                        _rec, rows=self._claim_rows_90d(force=True))
+                    _fields = (self._claim_source_fields(_claim)
+                               if _claim else {})
+                    if _fields.get("origin_channel") in (
+                            "mp_search", "mp_rss"):
+                        source_label = _source_label_with_trigger(
+                            _fields.get("display_cat") or "",
+                            info.get("site") or "",
+                            _fields.get("trigger_detail"))
+                except Exception as _cerr:
+                    logger.debug(
+                        f"MpTtdLink 下载通知 claim 渠道回查跳过: {_cerr}")
             dedup_key = "%s|%s|%s" % (
                 info.get("hash") or info.get("torrent_name"),
                 ",".join(str(e) for e in info.get("episodes") or []),
@@ -32053,8 +32295,9 @@ class MpTtdLink(_PluginBase):
             (cand or {}).get("resource_url"))
         if origin == "频道监控" and not channel:
             channel = "频道未知"
-        return _three_layer_source("TTD·115转存",
-                                   _notify_origin_display(origin), channel)
+        return _source_label_with_trigger(
+            _notify_origin_display(origin), channel,
+            _cand_trigger_label(cand, origin))
 
     def _resolve_transfer_kind(self, tmdb_id: Any, title: str,
                                kind_hint: Any, has_eps: bool):
