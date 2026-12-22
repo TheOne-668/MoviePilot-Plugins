@@ -497,6 +497,16 @@ class ClaimLedger:
                 rows = tx.fetchall("SELECT * FROM mpttd_v2_claims WHERE active_lock_key IS NOT NULL ORDER BY created_at DESC")
         return [self._hydrate(r) for r in rows]
 
+    def list_claims_by_sid(self, sid: int, *, limit: int = 500) -> List[Dict[str, Any]]:
+        """按订阅取认领行（只读消费：超时/停滞释放判定用，不改事实层）。"""
+        with self._db.transaction() as tx:
+            rows = tx.fetchall(
+                "SELECT * FROM mpttd_v2_claims WHERE sid = :sid "
+                "ORDER BY created_at DESC LIMIT :lim",
+                {"sid": int(sid), "lim": max(1, min(2000, int(limit or 500)))},
+            )
+        return [self._hydrate(r) for r in rows]
+
     def list_recent_claims(self, since_ts: float, *, limit: int = 500,
                            offset: int = 0, engine: str = "",
                            channel: str = "") -> Tuple[List[Dict[str, Any]], int]:

@@ -24,6 +24,7 @@ from ..scoring.evaluator import (
     neutralized_pri_order,
     secondary_quality_tuple,
 )
+from ..scoring.origin import annotate_origin, health_tier
 from ..scoring.quality import format_quality_text, normalize_quality
 
 PREF_LAMBDA: Dict[str, float] = {
@@ -41,13 +42,20 @@ PREF_LABELS: Dict[str, str] = {
 RES_TIERS = {2160: 4, 1080: 3, 720: 2, 576: 1, 480: 1, 0: 0}
 
 
-def _rank_key_free(cand: Dict[str, Any]) -> Tuple[int, int, int, int, int, int, int]:
+def _rank_key_free(cand: Dict[str, Any]) -> Tuple[int, int, int, int, int, int, int, int, int]:
     pri = neutralized_pri_order(cand)
     pri_val = pri if pri is not None else -1
     sec = secondary_quality_tuple(cand)
     seeders = int(cand.get("seeders") or 0)
     size_b = normalize_quality(cand)["size_bytes"]
-    return (pri_val, sec[0], sec[1], sec[2], sec[3], seeders, size_b)
+    # 2026-12-22 批次2：同档裁决 健康/H&R → 原站选站 → 做种（封顶防
+    # 原站>=20不换口径由原站分保证）；画质维仍在最前，不被压。
+    health = cand.get("_health_tier")
+    if health is None:
+        health = health_tier(cand)
+    origin = int(cand.get("_origin_score") or 0)
+    return (pri_val, sec[0], sec[1], sec[2], sec[3],
+            int(health), origin, seeders, size_b)
 
 
 def _should_skip_low_res_ttd_free(best_ttd_free: Dict[str, Any],
@@ -110,6 +118,8 @@ def decide_missing_target(
         and effective_points(c) <= rem_budget
     ]
     legal_mp = [c for c in (mp_candidates or []) if isinstance(c, dict)] if not mp_exhausted else []
+    if legal_mp:
+        annotate_origin(legal_mp)
 
     best_mp = max(legal_mp, key=_rank_key_free) if legal_mp else None
     best_ttd_free = max(ttd_free, key=_rank_key_free) if ttd_free else None

@@ -2,7 +2,8 @@
 """全站唯一画质解析、格式化与来源命名纯函数（Phase 2B）。
 
 铁律：
-1. 动态范围严格互斥：杜比视界(DV) > HDR10+ > HDR Vivid > HDR10 > HDR，
+1. 动态范围严格互斥：杜比视界(DV) > HDR10+ > HDR10 = HDR Vivid > HDR > SDR
+   （Vivid 与 HDR10 同档，不为 Vivid 单独洗版；展示仍如实标 HDR Vivid），
    杜比视界永不叠加任何 HDR 标签（消除 DV HDR Vivid / HDR10+·杜比视界 错拼）；
 2. 电影绝不输出集号（永不出现 "1集" / "共 1 集" / "S01E07"）；
 3. 支持 compact=True（列表卡片精简：省略常见 WEB-DL）与 compact=False（详情页/悬停/通知完整片源）。
@@ -44,6 +45,18 @@ DYN_SHORT_LABELS: Dict[int, str] = {
     2: "HDR",
     0: "",
 }
+
+# 比较档：dyn_tier 保留展示区分（4=HDR Vivid / 3=HDR10），
+# 比较时 4→3 与 HDR10 同档（哥哥 2026-12-22 定）。
+DYN_COMPARE_TIER: Dict[int, int] = {4: 3}
+
+
+def dyn_compare_tier(tier: Any) -> int:
+    try:
+        t = int(tier or 0)
+    except (TypeError, ValueError):
+        return 0
+    return DYN_COMPARE_TIER.get(t, t)
 
 
 def parse_resolution_num(text: Any) -> int:

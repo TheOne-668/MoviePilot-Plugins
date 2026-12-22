@@ -201,9 +201,25 @@ class SubmissionGateway:
                 resource_fingerprint=fp,
                 version_snapshot={
                     "origin": f"115 · Re0" if "re0" in source.lower() else f"115 · {source}",
-                    "origin_channel": "ttd_search",
-                    "trigger_type": "ttd_search",
-                    "trigger_detail": "TTD 搜索转存",
+                    # 渠道看触发行为不看归属：re0_gate 是 Re0 频道
+                    # 帖推来触发=频道监控；显式传 ttd_search 的
+                    # 主动搜索才标 TTD搜索。字段复用
+                    # version_snapshot_json，不新建表。
+                    "origin_channel": (
+                        str(data.get("origin_channel") or "").strip()
+                        if str(data.get("origin_channel") or "").strip()
+                        in ("channel_monitor", "ttd_search",
+                            "manual_link")
+                        else "channel_monitor"
+                        if owner == "re0_gate" else "ttd_search"),
+                    "trigger_type": (
+                        str(data.get("trigger_type") or "").strip()
+                        or ("channel_monitor" if owner == "re0_gate"
+                            else "ttd_search")),
+                    "trigger_detail": (
+                        str(data.get("trigger_detail") or "").strip()
+                        or ("频道新帖命中" if owner == "re0_gate"
+                            else "TTD 搜索转存")),
                     "origin_detail": "Re0" if "re0" in source.lower() else source,
                     "slug": slug, "title": title, "points": pts,
                 },

@@ -5,7 +5,7 @@
 1. 唯一主尺：MP 13 组优先级规则 pri_order（保留 CNSUB/SPECSUB/CNVOI/UHD/DV/HQ），
    比较已有文件与新候选时自动中性化站内非画质标签（FREE/促销/做种等）；
 2. 统一副尺（主尺平手或未命中规则组时启用）：
-   片源(至 WEB-DL，未知=WEB-DL) → 动态范围(DV>HDR10+>HDR Vivid>HDR10>HDR>SDR) → 分辨率 → 高码(HQ)；
+   片源(至 WEB-DL，未知=WEB-DL) → 动态范围(DV>HDR10+>HDR10=Vivid>HDR>SDR) → 分辨率 → 高码(HQ)；
 3. 三道硬守卫：
    - 跨档升级（分辨率/片源/DV·HDR/补中字）不卡体积差，绝不误伤补中字或升杜比视界；
    - 绝不降档守卫；
@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
 
-from .quality import DYN_LABELS, normalize_quality
+from .quality import DYN_LABELS, dyn_compare_tier, normalize_quality
 
 # 站内动态促销/流量标签（入库整理后必然丢失，中性化后不参与跨库洗版对比）
 TRACKER_EPHEMERAL_TAGS = frozenset({
@@ -93,7 +93,7 @@ def neutralized_pri_order(item: Dict[str, Any]) -> Optional[int]:
 def secondary_quality_tuple(item: Dict[str, Any]) -> Tuple[int, int, int, int]:
     """统一副尺核心四维：(片源[至WEB-DL], 动态范围, 分辨率, 高码HQ)。"""
     q = normalize_quality(item)
-    return (q["source_rank"], q["dyn_tier"], q["res_num"], 1 if q["high_bitrate"] else 0)
+    return (q["source_rank"], dyn_compare_tier(q["dyn_tier"]), q["res_num"], 1 if q["high_bitrate"] else 0)
 
 
 def is_same_file(current: Dict[str, Any], cand: Dict[str, Any]) -> bool:
@@ -125,7 +125,7 @@ def _has_core_spec_upgrade(qc: Dict[str, Any], qn: Dict[str, Any]) -> bool:
         return True
     if qn["source_rank"] > qc["source_rank"]:
         return True
-    if qn["dyn_tier"] > qc["dyn_tier"]:
+    if dyn_compare_tier(qn["dyn_tier"]) > dyn_compare_tier(qc["dyn_tier"]):
         return True
     if qn["has_cnsub"] and not qc["has_cnsub"]:
         return True
@@ -148,7 +148,7 @@ def describe_upgrade_reason(current: Dict[str, Any], cand: Dict[str, Any],
     if qn["res_num"] > qc["res_num"] and qn["res_num"] > 0:
         old_r = qc["resolution"] or "低清"
         reasons.append(f"分辨率提升（{old_r}→{qn['resolution']}）")
-    if qn["dyn_tier"] > qc["dyn_tier"]:
+    if dyn_compare_tier(qn["dyn_tier"]) > dyn_compare_tier(qc["dyn_tier"]):
         old_d = DYN_LABELS.get(qc["dyn_tier"], "") or "SDR"
         new_d = DYN_LABELS.get(qn["dyn_tier"], "") or "HDR"
         reasons.append(f"动态范围提升（{old_d}→{new_d}）")
@@ -246,6 +246,6 @@ def hard_quality_score(cand: Dict[str, Any]) -> float:
     q = normalize_quality(cand)
     res_pts = {2160: 40, 1080: 30, 720: 16, 576: 8, 480: 8}.get(q["res_num"], 12)
     src_pts = {5: 18, 4: 15, 3: 12, 2: 6, 1: 3}.get(q["source_rank"], 12)
-    dyn_pts = {6: 12, 5: 10, 4: 9, 3: 7, 2: 7, 0: 0}.get(q["dyn_tier"], 0)
+    dyn_pts = {6: 12, 5: 10, 4: 7, 3: 7, 2: 7, 0: 0}.get(q["dyn_tier"], 0)  # Vivid=HDR10 同档同分
     bonus = (8 if q["high_bitrate"] else 0) + (10 if q["has_cnsub"] else 0) + (4 if cand.get("is_official") else 0)
     return float(min(100, res_pts + src_pts + dyn_pts + bonus))
