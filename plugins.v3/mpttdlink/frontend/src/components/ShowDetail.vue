@@ -59,7 +59,7 @@
           <!-- 洗版保护开关 -->
           <v-btn size="small" rounded="lg" :variant="washProtected ? 'elevated' : 'outlined'" :color="washProtected ? 'success' : undefined" :style="washProtected ? '' : 'color: var(--mpt-text-3); border-color: var(--mpt-w-016)'" :prepend-icon="washProtected ? 'mdi-shield-check' : 'mdi-shield-outline'" :loading="detailBusy.protect" :disabled="detailBusy.protect" :title="washProtected ? '已归入洗版排除·洗版保护类，点击取消保护' : '点一下归入洗版排除·洗版保护类，全部列表显示、默认跳过'" @click="onToggleWashProtect">{{ washProtected ? '已洗版保护' : '洗版保护' }}</v-btn>
           <!-- Phase 2C：详情页一键手动暂停/恢复订阅（严格走手动暂停语义，不与系统暂停打架） -->
-          <v-btn size="small" rounded="lg" :variant="isPausedState ? 'elevated' : 'outlined'" :color="isPausedState ? 'warning' : undefined" :prepend-icon="isPausedState ? 'mdi-play-circle-outline' : 'mdi-pause-circle-outline'" :loading="detailBusy.pause" :disabled="detailBusy.pause" :title="isPausedState ? '当前已暂停(S)，点击恢复为在追(R)' : '手动暂停订阅(S)：暂停后所有插件与自动补搜均停手，直到手动恢复'" @click="onTogglePause">{{ isPausedState ? '恢复订阅' : '暂停订阅' }}</v-btn>
+          <v-btn size="small" rounded="lg" :variant="isPausedState ? 'elevated' : 'outlined'" :color="isPausedState ? 'warning' : undefined" :prepend-icon="isPausedState ? 'mdi-play-circle-outline' : 'mdi-pause-circle-outline'" :loading="detailBusy.pause" :disabled="detailBusy.pause || pauseRefreshing" :title="isPausedState ? '当前已暂停(S)，点击恢复为在追(R)' : '手动暂停订阅(S)：暂停后所有插件与自动补搜均停手，直到手动恢复'" @click="onTogglePause">{{ isPausedState ? '恢复订阅' : '暂停订阅' }}</v-btn>
           <v-btn size="small" variant="outlined" rounded="lg" color="success" prepend-icon="mdi-arrow-left" @click="onBack">返回首页</v-btn>
         </div>
       </div>
@@ -82,6 +82,7 @@
               <v-chip size="small" variant="outlined">{{ isMovie ? '电影' : `第 ${displaySeason} 季` }}</v-chip>
               <v-chip size="small" variant="outlined" :color="isPausedState ? 'warning' : (effectiveState === 'R' ? 'success' : 'info')">{{ effectiveStateLabel }}</v-chip>
               <v-chip v-if="isPausedState && pauseReasonText" size="small" variant="tonal" color="warning">{{ pauseReasonText }}</v-chip>
+              <v-chip v-if="pauseRefreshing" size="small" variant="tonal" color="info">状态已生效，正在刷新显示</v-chip>
               <v-chip v-if="maxAired && latestAirD" size="small" variant="outlined" color="primary">最新集 E{{ maxAired }} · {{ latestAirD }}</v-chip>
               <v-chip v-else-if="latestAirD" size="small" variant="outlined">最新播出 {{ latestAirD }}</v-chip>
               <v-chip v-else-if="maxAired" size="small" variant="outlined">最新已播 E{{ maxAired }}（播出时间未知）</v-chip>
@@ -529,7 +530,7 @@ const catText = computed(() => {
   const kind = String(props.show.kind || '')
   return kind === 'movie' ? '电影' : kind === 'tv' ? '剧集' : `S${displaySeason.value}`
 })
-const topR = computed(() => posterTopBadge({ state: st.value, isMovie: isMovie.value, missN: missN.value, unairedN: unairedN.value, maxAired: maxAired.value }))
+const topR = computed(() => posterTopBadge({ state: effectiveState.value, isMovie: isMovie.value, missN: missN.value, unairedN: unairedN.value, maxAired: maxAired.value }))
 const heroHint = computed(
   () => isMovie.value ? `电影 · ${movieIn.value ? '已入库' : '未入库'}` : missN.value ? `缺 ${missN.value} 集` : ''
 )
@@ -702,19 +703,35 @@ function showQualTip(r) { return qualAndTip(r).tip }
 const detailBusy = ref({ search: false, confirm: false, protect: false, pause: false, verify: false })
 // Phase 2C：详情页一键手动暂停/恢复订阅 + 实时在途认领与验真状态
 const pauseStateOverride = ref(null)
-watch(sid, () => { pauseStateOverride.value = null })
+const manualPauseOverride = ref(null)
+const pauseRefreshing = ref(false)
+watch(sid, () => { pauseStateOverride.value = null; manualPauseOverride.value = null; pauseRefreshing.value = false })
 const effectiveState = computed(() => pauseStateOverride.value !== null ? pauseStateOverride.value : st.value)
 const isPausedState = computed(() => effectiveState.value === 'S')
 const manualPausedMap = computed(() => (props.snapshot && props.snapshot.manual_paused_sids) || {})
 const manualPauseInfo = computed(() => manualPausedMap.value[String(sid.value)] || null)
+const effectiveManualPaused = computed(() => manualPauseOverride.value !== null ? manualPauseOverride.value : !!manualPauseInfo.value)
 const effectiveStateLabel = computed(() => {
-  if (effectiveState.value === 'S') return manualPauseInfo.value ? '手动暂停(S)' : '系统暂停(S)'
+  if (effectiveState.value === 'S') return effectiveManualPaused.value ? '手动暂停(S)' : '系统暂停(S)'
   return stateMap[effectiveState.value] || effectiveState.value || '—'
 })
 const pauseReasonText = computed(() => {
-  if (manualPauseInfo.value && manualPauseInfo.value.reason) return `${manualPauseInfo.value.reason}${manualPauseInfo.value.at ? ' · ' + manualPauseInfo.value.at : ''}`
+  if (effectiveManualPaused.value) {
+    if (manualPauseInfo.value && manualPauseInfo.value.reason) return `${manualPauseInfo.value.reason}${manualPauseInfo.value.at ? ' · ' + manualPauseInfo.value.at : ''}`
+    return '控制台手动暂停'
+  }
   if (nextEp.value && nextAirD.value) return `待播暂停 · 预计 ${nextAirD.value} 恢复`
   return ''
+})
+// 2.6.57：快照现读覆盖追上乐观状态后，清覆盖层与刷新提示，
+// 后续以快照为准（全量重建在后台校准，不阻塞显示）。
+watch([st, manualPauseInfo], () => {
+  if (pauseStateOverride.value !== null && st.value === pauseStateOverride.value
+      && !!manualPauseInfo.value === effectiveManualPaused.value) {
+    pauseStateOverride.value = null
+    manualPauseOverride.value = null
+    pauseRefreshing.value = false
+  }
 })
 const activeClaims = computed(() => {
   const bySid = props.snapshot?.v2_summary?.by_sid || {}
@@ -752,14 +769,29 @@ function claimStateZh(state) {
   })[String(state || '')] || String(state || '')
 }
 async function onTogglePause() {
+  if (detailBusy.value.pause || pauseRefreshing.value) return
   const targetPaused = !isPausedState.value
+  const prevStateOverride = pauseStateOverride.value
+  const prevManualOverride = manualPauseOverride.value
+  // 2.6.57 乐观更新：点击立即翻按钮/状态标签/暂停原因/海报角标，
+  // 不等接口与全量快照重建（35-42 秒）；接口失败回滚到点击前。
+  pauseStateOverride.value = targetPaused ? 'S' : 'R'
+  manualPauseOverride.value = targetPaused
   detailBusy.value.pause = true
   try {
     const data = await props.api.post('/subscribe_pause', { sid: sid.value, paused: targetPaused })
-    pauseStateOverride.value = targetPaused ? 'S' : 'R'
-    props.onNotice?.(data?.message || (targetPaused ? `已手动暂停《${title.value}》(S)` : `已恢复《${title.value}》为在追(R)`), true)
+    // 接口返回 state 为准（与乐观值不一致时以服务端为准）。
+    if (data?.state) pauseStateOverride.value = String(data.state)
+    if (typeof data?.manual_paused === 'boolean') manualPauseOverride.value = data.manual_paused
+    pauseRefreshing.value = true
+    props.onNotice?.((data?.message || (targetPaused ? `已手动暂停《${title.value}》(S)` : `已恢复《${title.value}》为在追(R)`)) + '，状态已生效，正在刷新显示', true)
     if (typeof props.onRefresh === 'function') props.onRefresh()
+    // 兜底：快照迟迟未追上也别把按钮锁死（状态已落库，覆盖层保留显示）。
+    setTimeout(() => { pauseRefreshing.value = false }, 60000)
   } catch (e) {
+    pauseStateOverride.value = prevStateOverride
+    manualPauseOverride.value = prevManualOverride
+    pauseRefreshing.value = false
     props.onNotice?.(e instanceof Error ? e.message : '切换暂停状态失败', false)
   } finally {
     detailBusy.value.pause = false

@@ -616,8 +616,14 @@ export default defineComponent({
       try {
         const snap = await mptApi.get('/snapshot', { timeoutMs: 240000 })
         if (snap && typeof snap === 'object' && snap.totals) {
-          // 2.6.18：同一份快照不重复赋值，避免定时拉取引发无谓重渲染
-          if (!snapshot.value || snapshot.value.generated_at !== snap.generated_at) snapshot.value = snap
+          // 2.6.18：同一份快照不重复赋值，避免定时拉取引发无谓重渲染。
+          // 2.6.57：generated_at 相同但现读覆盖的订阅状态/手动暂停已变
+          // （暂停/恢复后不等全量重建），也要赋值，否则新状态被丢弃。
+          const liveSig = (s) => [...(s?.shows || []), ...(s?.unlinked || [])]
+            .map((r) => `${r.sid}:${r.state || ''}`).join('|')
+            + '#' + Object.keys(s?.manual_paused_sids || {}).sort().join(',')
+          if (!snapshot.value || snapshot.value.generated_at !== snap.generated_at
+              || liveSig(snapshot.value) !== liveSig(snap)) snapshot.value = snap
           snapshotMissing.value = false
           snapshotLoadFailed.value = false
           return true

@@ -1326,7 +1326,7 @@ class MpTtdLink(_PluginBase):
     # 插件图标
     plugin_icon = "mpttdlink.png"
     # 插件版本
-    plugin_version = "2.6.54"
+    plugin_version = "2.6.57"
     # 插件作者
     plugin_author = "TheOne-668"
     # 作者主页
@@ -4831,6 +4831,97 @@ class MpTtdLink(_PluginBase):
                 out.append(r)
         return out
 
+    def _overlay_live_subscribe_states(self, snap: Dict[str, Any]) -> Dict[str, Any]:
+        """2.6.57 轻量增量：api_snapshot 返回前现读 MP 订阅状态覆盖快照。
+
+        暂停/恢复后全量快照重建要 35-42 秒，期间 shows/unlinked 里的
+        state 仍是旧值，控制台看起来像没反应。订阅状态本就是本地 DB
+        一次 list() 的事（与 manual_paused_sids/wash_protected 现读下发
+        同口径），现读覆盖后下一次拉快照即显示新状态；全量重建继续在
+        后台校准其余字段。只改返回副本（行级浅拷贝），不回写存储；
+        读失败原样返回旧快照，不阻断页面。totals 中与 state 相关的
+        计数随覆盖同步重算，避免总览与详情口径不一致。
+        """
+        if not isinstance(snap, dict) or SubscribeOper is None:
+            return snap
+        try:
+            subs = SubscribeOper().list() or []
+        except Exception as err:
+            logger.debug(f"MpTtdLink 现读订阅状态覆盖跳过: {err}")
+            return snap
+        live: Dict[int, str] = {}
+        for sub in subs:
+            try:
+                live[int(getattr(sub, "id", None))] = str(
+                    getattr(sub, "state", "") or "")
+            except (TypeError, ValueError):
+                continue
+        if not live:
+            return snap
+        changed = False
+        for key in ("shows", "unlinked"):
+            rows = snap.get(key)
+            if not isinstance(rows, list):
+                continue
+            new_rows = []
+            key_changed = False
+            for row in rows:
+                if isinstance(row, dict):
+                    try:
+                        sid = int(row.get("sid"))
+                    except (TypeError, ValueError):
+                        sid = None
+                    if sid in live and str(row.get("state") or "") != live[sid]:
+                        row = dict(row)
+                        row["state"] = live[sid]
+                        key_changed = True
+                        if key == "unlinked":
+                            # reason 文案含状态口径，随状态同步重算
+                            miss = row.get("missing_eps") or 0
+                            if row.get("kind") == "movie":
+                                row["reason"] = "电影，未联动"
+                            elif live[sid] == "S" and miss > 0:
+                                row["reason"] = f"已暂停，缺 {miss} 集"
+                            elif live[sid] == "S":
+                                row["reason"] = "已暂停"
+                            elif live[sid] == "P":
+                                row["reason"] = "待定"
+                            elif live[sid] == "R":
+                                row["reason"] = "进行中但未联动"
+                            else:
+                                row["reason"] = f"状态 {live[sid] or '未知'}，未联动"
+                new_rows.append(row)
+            if key_changed:
+                snap[key] = new_rows
+                changed = True
+        if changed and isinstance(snap.get("totals"), dict):
+            shows = [b for b in (snap.get("shows") or [])
+                     if isinstance(b, dict)]
+            unlinked = [e for e in (snap.get("unlinked") or [])
+                        if isinstance(e, dict)]
+            totals = dict(snap["totals"])
+            def _sum(rows, field):
+                return sum(int(r.get(field) or 0) for r in rows)
+            active = [b for b in shows if b.get("state") == "R"]
+            paused = [b for b in shows if b.get("state") != "R"]
+            totals["active_linked"] = len(active)
+            totals["active_range_eps"] = _sum(active, "range_eps")
+            totals["active_have_eps"] = _sum(active, "have_eps")
+            totals["active_missing_eps"] = _sum(active, "missing_eps")
+            totals["active_missing_subs"] = sum(
+                1 for b in active if int(b.get("missing_eps") or 0) > 0)
+            totals["active_unaired_eps"] = _sum(active, "unaired_eps")
+            totals["paused_missing_eps"] = _sum(paused, "missing_eps")
+            totals["paused_missing_subs"] = sum(
+                1 for b in paused if int(b.get("missing_eps") or 0) > 0)
+            totals["paused_unaired_eps"] = _sum(paused, "unaired_eps")
+            totals["unlinked_paused"] = sum(
+                1 for e in unlinked if e.get("state") == "S")
+            totals["unlinked_pending"] = sum(
+                1 for e in unlinked if e.get("state") == "P")
+            snap["totals"] = totals
+        return snap
+
     def api_snapshot(self, payload: Dict[str, Any] = None) -> Dict[str, Any]:
         """Vue 前端用（v2.1.0）：返回 display_snapshot 全量；无快照时 data 为 null。
 
@@ -4909,6 +5000,11 @@ class MpTtdLink(_PluginBase):
                 snap["wash_auto"] = self._wash_auto_summary()
                 snap["v2_summary"] = self._build_v2_summary(_rd_all)
                 snap["manual_paused_sids"] = self._load_data("manual_paused_sids", {}) or {}
+                # 2.6.57：订阅 state 现读覆盖（暂停/恢复不等全量快照重建）。
+                try:
+                    self._overlay_live_subscribe_states(snap)
+                except Exception as _ov_err:
+                    logger.debug(f"MpTtdLink 现读订阅状态覆盖跳过: {_ov_err}")
                 # 洗版保护清单现读下发（详情页开关状态不等快照重建）。
                 snap["wash_protected"] = self._wash_protected_list()
                 try:
@@ -6647,6 +6743,18 @@ class MpTtdLink(_PluginBase):
         except Exception as err:
             logger.debug(f"MpTtdLink 通知虚拟服订阅同步调度失败（每小时定时兜底）: {err}")
 
+    def _refresh_snapshot_if_idle(self) -> None:
+        """2.6.56：暂停/恢复订阅后刷新显示快照。
+
+        此前 api_subscribe_pause 调用了从未定义的方法，订阅状态与
+        manual_paused_sids 已落库却返回失败、快照也不刷新。现统一走
+        _request_snapshot_refresh：其防抖合并 + 构建中排尾随已覆盖
+        “空闲才建、忙时不丢”语义；这里不先拿不可重入的
+        _snapshot_lock 判空闲（先拿会死锁、跳过会吞请求）。
+        无参签名兼容 _start_background(self._refresh_snapshot_if_idle)。
+        """
+        self._request_snapshot_refresh("手动暂停/恢复订阅")
+
     def _request_snapshot_refresh(self, reason: str) -> None:
         """2.4.40 事件触发快照重建：提交下载/整理完成/订阅变化/TTD 新动态后
         立即请求重建，不等 1 小时回写轮询。防抖只合并同一瞬间的突发事件
@@ -7522,6 +7630,10 @@ class MpTtdLink(_PluginBase):
                         "%Y-%m-%d %H:%M:%S")
         except Exception as _lu_err:
             logger.debug(f"MpTtdLink 海报 last_update 取最大值跳过: {_lu_err}")
+        # 2.6.55 电影排序（哥哥批准）：last_update 取最大值之后再排，
+        # 未入库在前/已入库在后、组内最近下载入库时间降序；只重排
+        # 电影相对顺序（原槽位回填），剧集不动，前端稳定排序保留此序。
+        MpTtdLink._sort_movies_in_slots(snap["shows"])
         # 2.6.35 阶段2：claim 来源终身锁定（管线末端强制还原，
         # 6 层覆盖结果对有 claim 记录一律作废；无 claim 存量保留
         # 旧只读标注）。全量 90 天记录进内存缓存供 /records_page
@@ -11407,6 +11519,7 @@ class MpTtdLink(_PluginBase):
             act_txt = "手动暂停(S)" if paused else "恢复在追(R)"
             return self._api_resp(True, f"已将《{getattr(sub, 'name', sid)}》切换为 {act_txt}", {
                 "sid": sid, "state": target_state, "manual_paused": paused,
+                "snapshot_refreshing": True,
             })
         except Exception as err:
             logger.error(f"MpTtdLink /subscribe_pause 失败 sid={sid}: {err}")
@@ -24754,6 +24867,32 @@ class MpTtdLink(_PluginBase):
         if parsed.tzinfo is None:
             parsed = parsed.replace(tzinfo=timezone(timedelta(hours=8)))
         return parsed.astimezone(timezone.utc)
+
+    @staticmethod
+    def _sort_movies_in_slots(shows):
+        """2.6.55 电影排序（哥哥 2026-12-22 批准）：只改电影相对顺序——
+        电影占的槽位不变、剧集位置与相对顺序不动；电影不再按
+        R/P/S 状态分组（暂停未入库也排前面），未入库组在前、已入库
+        组在后，两组内按 last_update（最近下载入库时间）降序，
+        无/无效时间沉底，时间相同按片名。调用方须在 last_update
+        与最近有效入库记录取最大值之后调用，排序与海报显示同源。"""
+        slots = [i for i, b in enumerate(shows or [])
+                 if isinstance(b, dict)
+                 and str(b.get("kind") or "") == "movie"]
+        if len(slots) < 2:
+            return shows
+
+        def _key(b):
+            _dt = MpTtdLink._parse_time(b.get("last_update") or "")
+            return (1 if b.get("movie_obtained") else 0,
+                    0 if _dt is not None else 1,
+                    -_dt.timestamp() if _dt is not None else 0.0,
+                    str(b.get("title") or ""))
+
+        movies = sorted((shows[i] for i in slots), key=_key)
+        for _i, _m in zip(slots, movies):
+            shows[_i] = _m
+        return shows
 
     @staticmethod
     def _fmt_notify_time(value: Any) -> str:
