@@ -192,6 +192,14 @@ class NotificationRenderer:
         if detail_msg:
             lines.append(f"📌 说明：{detail_msg}")
 
+        # 2.6.52 哥哥定：来源在前、时间在后（与整合通知一致）；
+        # 仅时间排在来源之前时互换，已对调不翻转。
+        _ti = next((i for i, x in enumerate(lines)
+                    if x.startswith("🕐 时间：")), None)
+        _si = next((i for i, x in enumerate(lines)
+                    if x.startswith("📡 来源：")), None)
+        if _ti is not None and _si is not None and _ti < _si:
+            lines[_ti], lines[_si] = lines[_si], lines[_ti]
         return "\n".join(lines)
 
     def render_download(self, payload: Dict[str, Any]) -> Dict[str, Any]:
