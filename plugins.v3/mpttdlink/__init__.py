@@ -116,6 +116,11 @@ from urllib.parse import quote_plus
 
 import requests
 
+try:
+    from fastapi import Request
+except Exception:  # 离线测试环境无 fastapi
+    Request = Any  # type: ignore
+
 _CST_TZ = timezone(timedelta(hours=8))
 
 
@@ -962,7 +967,7 @@ def _swap_source_time_lines(lines):
     原样返回。"""
     rows = list(lines or [])
     ti = next((i for i, x in enumerate(rows)
-               if str(x).startswith("🕐 时间：")), None)
+               if str(x).startswith(("🕐 时间：", "🕐 下载："))), None)
     si = next((i for i, x in enumerate(rows)
                if str(x).startswith("📡 来源：")), None)
     if ti is None or si is None or ti == si:
@@ -980,7 +985,7 @@ def _ensure_source_before_time_lines(lines):
     同形态核对；多来源只换第一条，其余行序不变。"""
     rows = list(lines or [])
     ti = next((i for i, x in enumerate(rows)
-               if str(x).startswith("🕐 时间：")), None)
+               if str(x).startswith(("🕐 时间：", "🕐 下载："))), None)
     si = next((i for i, x in enumerate(rows)
                if str(x).startswith("📡 来源：")), None)
     if ti is None or si is None or si < ti:
@@ -1004,6 +1009,58 @@ def _notify_name_zwsp(text):
             ln = head + "：" + rest
         out.append(ln)
     return "\n".join(out)
+
+
+def _notify_single_line_title(title):
+    """2.6.66 哥哥定：单片通知标题单行化，参考 Quark TTD 标题
+    样式（只借样式不混业务）：动作图标 + 空格 + 片名 + 空格 +
+    (年份) + 空格 + 动作，如「🔄 白蛇：缘起 (2019) 洗版入库」。
+    认两种旧形态：①图标《片名》(年份)\n动作（下载/转存/入库/
+    洗版/实体/跳过/一次性搜索/未进Emby告警）；②图标 动作\n
+    🎬《片名》(年份)（新增订阅/停滞/超时/同名防护）及动作\n
+    文件名（整理失败/未识别）。年份缺失省略括号不编造；片名
+    去《》；图标沿用各动作现有图标。日报/汇总类非单片标题
+    （含 MpTtdLink 行）原样返回不强套。中央兜底扫全部出口。"""
+    lines = [ln.strip() for ln in str(title or "").split("\n")
+             if ln.strip()]
+    if len(lines) != 2 or "MpTtdLink" in lines:
+        return title
+    icon_re = r"^([^\w\s《]+️?)\s*(.*)$"
+    film_re = r"^(?:[^\w\s《]+️?\s*)?《(.+?)》\s*(?:\((\d{4})\))?\s*$"
+
+    def _film(ln):
+        m = re.match(film_re, ln)
+        return (m.group(1).strip(), m.group(2) or "") if m else None
+
+    def _icon_action(ln):
+        m = re.match(icon_re, ln)
+        if not m or not m.group(2).strip():
+            return None
+        return m.group(1), m.group(2).strip()
+
+    def _join(icon, name, year, action):
+        # 2.6.67 哥哥定：片名/(年份) 与动作之间双空格
+        # （🔄 白蛇：缘起 (2019)  洗版入库），无年份时
+        # 片名与动作之间也双空格，保持统一。
+        parts = [icon, name]
+        if year:
+            parts.append("(%s)" % year)
+        return " ".join(p for p in parts if p) + "  " + action
+
+    f0, f1 = _film(lines[0]), _film(lines[1])
+    a0 = _icon_action(lines[0])
+    if f0 and a0 and not f1:
+        # 形态①：图标《片名》(年份) / 动作
+        act = _icon_action(lines[1])
+        return _join(a0[0], f0[0], f0[1],
+                     act[1] if act else lines[1])
+    if f1 and a0:
+        # 形态②：图标 动作 / 🎬《片名》(年份)
+        return _join(a0[0], f1[0], f1[1], a0[1])
+    if a0 and not f0 and not f1:
+        # 形态③：图标 动作 / 文件名（整理失败/未识别需人工）
+        return _join(a0[0], lines[1], "", a0[1])
+    return title
 
 
 # ---- 2.6.44 渠道与来源划分定稿（哥哥 2026-12-21 拍板 5 项）----
@@ -1326,7 +1383,7 @@ class MpTtdLink(_PluginBase):
     # 插件图标
     plugin_icon = "mpttdlink.png"
     # 插件版本
-    plugin_version = "2.6.57"
+    plugin_version = "2.6.69"
     # 插件作者
     plugin_author = "TheOne-668"
     # 作者主页
@@ -1483,6 +1540,56 @@ class MpTtdLink(_PluginBase):
     _emby_midnight_prefixes: str = ""
     _cd2_mount_prefix: str = "/115open"
     _ad_video_bases: str = ""
+    # 2.6.59 CD2 搬运后 Emby 精准刷新（通用可配置，默认关）：
+    # 本地实文件被 CD2 备份搬去网盘并删源后，Emby 实时监控只删旧
+    # 本地条目、网盘挂载（FUSE）无 inotify 不加新条目，致缺集显示。
+    # 本功能按映射快照对账：本地消失 + 目标存在才判定搬运完成，
+    # 对目标目录精准刷新 + 旧路径 Deleted 清理 + 逐集验真 + 超时
+    # 告警去重。映射格式（多条用分号或换行分隔）：
+    # 本地源根|网盘目标根|Emby本地前缀|Emby目标前缀（后两段可省）。
+    _cd2_move_enabled: bool = False
+    _cd2_move_mappings: str = ""
+    _cd2_move_interval_minutes: int = 5
+    _cd2_move_verify_timeout_minutes: int = 15
+    _cd2_move_require_dest: bool = True
+    _cd2_move_cleanup_old: bool = True
+    _cd2_move_alert: bool = True
+    _cd2_move_max_per_round: int = 500
+    # 2.6.60 CD2 API 感知搬运完成（通用可配置，默认开）：复用
+    # cd2_base/cd2_token 调 BackupGetAll（备份状态/目标
+    # lastFinishTime）+ GetUploadFileList（逐文件 Finish），
+    # 完成即触发一轮快照对账；API 未配/令牌无权限/调用失败时
+    # 自动退回 cd2_move_interval_minutes 定时对账兜底，不报错
+    # 不刷屏。令牌需 CD2 权限 allow_get_backups（查备份）与
+    # allow_get_transfer_tasks（查上传任务），目录刷新需
+    # allow_list。地址/令牌留空 = 只走定时对账。
+    _cd2_move_api_enabled: bool = True
+    _cd2_move_api_interval_seconds: int = 60
+    # 2.6.62 CD2 Webhook 主通道（通用可配置，默认关）：CD2
+    # file_system_watcher 事件 POST 到本插件匿名端点
+    # /api/v1/plugin/MpTtdLink/cd2_webhook，独立 secret 鉴权
+    # （Bearer 或 X-CD2-Webhook-Secret 头，恒定时间比较；
+    # CD2 模板无签名机制，secret 头即鉴权），event_time
+    # 窗口防重放 + 事件指纹 TTL 去重 + 防抖合并后按目录映射
+    # 精准刷新（EmbyRefreshPlus）+ 逐集验真，复用搬运链路。
+    # 开启后 CD2 API 轮询自动降频到
+    # cd2_webhook_poll_interval_seconds（默认 300 秒），
+    # 5 分钟快照对账兜底保留不变。secret 只存配置不打日志。
+    _cd2_webhook_enabled: bool = False
+    _cd2_webhook_secret: str = ""
+    _cd2_webhook_debounce_seconds: int = 10
+    _cd2_webhook_max_wait_seconds: int = 60
+    _cd2_webhook_dedup_ttl_seconds: int = 600
+    _cd2_webhook_replay_window_seconds: int = 600
+    _cd2_webhook_poll_interval_seconds: int = 300
+    # CD2 事件路径前缀翻译（可选）：CD2前缀|映射前缀，多条
+    # 分号分隔；留空按映射自动推导（网盘侧 cd2_mount_prefix
+    # + Emby目标前缀去首段，本地侧 /+本地源根目录名）。
+    _cd2_webhook_path_map: str = ""
+    # 2.6.60 统一精准通知通道：auto=优先 EmbyRefreshPlus、
+    # 失败直连兜底（默认）；erp=只走 EmbyRefreshPlus；
+    # direct=旧直连 Media/Updated。
+    _emby_refresh_via: str = "auto"
 
     @classmethod
     def _import_v2_module(cls, rel_name: str):
@@ -1697,6 +1804,15 @@ class MpTtdLink(_PluginBase):
                             row.get("claim_id"), row.get("sid"),
                             row.get("tmdb_id"), row.get("season"),
                             row.get("episode")))
+            # 2.6.64：存量待确认排查（见 _pending_stock_sweep_once）。
+            # 此前验真队列纯内存、只认整理完成事件：2.6.58 上线前
+            # 已整理的存量、验真后被 CD2 搬走失效的记录无人再查，
+            # 挂「已整理·待确认」数日不补刷不告警（一念永恒
+            # S04E25 等 4 条实证）。挂认领巡检周期收尾。
+            try:
+                self._pending_stock_sweep_once()
+            except Exception as _serr:
+                logger.warning(f"MpTtdLink 存量待确认排查异常: {_serr}")
         except Exception as err:
             logger.warning(f"MpTtdLink 认领账本超时回收异常（不阻断主流程）: {err}")
         return released
@@ -1963,6 +2079,24 @@ class MpTtdLink(_PluginBase):
                     continue
                 # 2.6.37：一步推进，不顺次补齐中间阶段（借时间戳）。
                 if action == "submitted":
+                    # 2.6.68：网关先建 unknown claim、DownloadAdded
+                    # 才拿到触发证据时升级渠道（只升 unknown，
+                    # 已锁定渠道不改，第一序列 MP-PT 误标治本）。
+                    if create_origin_channel in ("mp_search", "mp_rss"):
+                        try:
+                            _snap = row.get("version_snapshot") or {}
+                            if str(_snap.get("origin_channel") or "") \
+                                    in ("", "unknown"):
+                                cl.upgrade_origin(
+                                    cid,
+                                    origin_channel=create_origin_channel,
+                                    trigger_type=create_trigger_type,
+                                    trigger_detail=create_trigger_detail,
+                                    origin_detail=create_origin_detail,
+                                    actor=str(actor)[:32], now=ts)
+                        except Exception as _up_err:
+                            logger.debug(
+                                f"MpTtdLink claim 渠道升级跳过: {_up_err}")
                     if state == "CLAIMED":
                         cl.confirm_submitted(
                             cid, actor=str(actor)[:32],
@@ -2845,6 +2979,9 @@ class MpTtdLink(_PluginBase):
     # 完成事件、qB 里直接删任务无 MP 事件的及时性缺口；无下载中时零查询。
     _mp_downloading_hashes: set = set()
     _mp_downloading_info: Dict[str, Dict[str, Any]] = {}
+    # 2.6.68：插件直提前登记（enclosure/tmdb+季+集 → 触发详情），
+    # ResourceDownload 网关拦截时治理标注尚未挂 context，靠此认证据。
+    _plugin_direct_pending: Dict[str, Any] = {}
     _mp_stall_alerted: Optional[Dict[str, Any]] = None
     # 2.5.14 分类优化：分类结果按 (kind, lang, genres) 缓存，不逐候选重算；
     # 「分类推不出」WARNING 按作品/组合去重，每进程只报一次、其余降 debug。
@@ -2908,6 +3045,8 @@ class MpTtdLink(_PluginBase):
         self._task_status_last_write = {}
         if config:
             self._enabled = bool(config.get("enabled", False))
+            # 2.6.63 侧边栏显示开关（默认开，关只隐藏入口不停功能）。
+            self._show_sidebar_nav = bool(config.get("show_sidebar_nav", True))
             self._notify_enabled = bool(config.get("notify", True))
             # 2.5.8 通知分类开关 notify_<类别>；2.5.68 起缺字段按
             # NOTIFY_DEFAULTS 回退（不再全开），显式值原样保留。
@@ -2963,6 +3102,51 @@ class MpTtdLink(_PluginBase):
             self._emby_midnight_prefixes = str(config.get("emby_midnight_prefixes", "") or "").strip()
             self._cd2_mount_prefix = str(config.get("cd2_mount_prefix") or "/115open").strip().rstrip("/") or "/115open"
             self._ad_video_bases = str(config.get("ad_video_bases") or "").strip()
+            # 2.6.59 CD2 搬运后精准刷新配置（非法值回退默认）。
+            self._cd2_move_enabled = bool(config.get("cd2_move_enabled", False))
+            self._cd2_move_mappings = str(config.get("cd2_move_mappings") or "").strip()
+            def _cd2_move_int(key, default, lo, hi):
+                try:
+                    v = int(config.get(key, default))
+                except (TypeError, ValueError):
+                    v = int(default)
+                return max(lo, min(hi, v))
+            self._cd2_move_interval_minutes = _cd2_move_int(
+                "cd2_move_interval_minutes", 5, 1, 60)
+            self._cd2_move_verify_timeout_minutes = _cd2_move_int(
+                "cd2_move_verify_timeout_minutes", 15, 3, 120)
+            self._cd2_move_require_dest = bool(
+                config.get("cd2_move_require_dest", True))
+            self._cd2_move_cleanup_old = bool(
+                config.get("cd2_move_cleanup_old", True))
+            self._cd2_move_alert = bool(config.get("cd2_move_alert", True))
+            self._cd2_move_max_per_round = _cd2_move_int(
+                "cd2_move_max_per_round", 500, 10, 5000)
+            self._cd2_move_api_enabled = bool(
+                config.get("cd2_move_api_enabled", True))
+            self._cd2_move_api_interval_seconds = _cd2_move_int(
+                "cd2_move_api_interval_seconds", 60, 15, 600)
+            # 2.6.62 CD2 Webhook 主通道配置（非法值回退默认）。
+            self._cd2_webhook_enabled = bool(
+                config.get("cd2_webhook_enabled", False))
+            self._cd2_webhook_secret = str(
+                config.get("cd2_webhook_secret") or "").strip()
+            self._cd2_webhook_debounce_seconds = _cd2_move_int(
+                "cd2_webhook_debounce_seconds", 10, 0, 120)
+            self._cd2_webhook_max_wait_seconds = _cd2_move_int(
+                "cd2_webhook_max_wait_seconds", 60, 10, 600)
+            self._cd2_webhook_dedup_ttl_seconds = _cd2_move_int(
+                "cd2_webhook_dedup_ttl_seconds", 600, 60, 86400)
+            self._cd2_webhook_replay_window_seconds = _cd2_move_int(
+                "cd2_webhook_replay_window_seconds", 600, 0, 86400)
+            self._cd2_webhook_poll_interval_seconds = _cd2_move_int(
+                "cd2_webhook_poll_interval_seconds", 300, 60, 3600)
+            self._cd2_webhook_path_map = str(
+                config.get("cd2_webhook_path_map") or "").strip()
+            _via = str(config.get("emby_refresh_via") or "auto") \
+                .strip().lower()
+            self._emby_refresh_via = _via if _via in (
+                "auto", "erp", "direct") else "auto"
             self._v2_verifier_inst = None
             self._v2_quiet_queue_inst = None
             # 新剧订阅开始集数默认（v1.3.14）：开关 + 往前集数，非法值回退默认值。
@@ -3032,6 +3216,11 @@ class MpTtdLink(_PluginBase):
         if self._enabled and self._ttd_token:
             threading.Thread(target=self._wash_auto_loop,
                              name="mpttdlink-wash-auto", daemon=True).start()
+        # 2.6.59 CD2 搬运监测线程：只看插件启用 + 本功能开关，
+        # 不依赖 TTD 令牌/回写开关；与回写轮询共用 _wb_stop。
+        if self._enabled and getattr(self, "_cd2_move_enabled", False):
+            threading.Thread(target=self._cd2_move_loop,
+                             name="mpttdlink-cd2-move", daemon=True).start()
         # v1.2.2：启动全量对账（根因修复）。插件此前只有事件驱动，安装前就已存在
         # 的订阅永远收不到 SubscribeAdded，永久漏联动。启动后延迟 90 秒跑一次
         # 全量对账（幂等，复用 _ttd_find_subscription 去重），只在后台线程跑，
@@ -3092,6 +3281,25 @@ class MpTtdLink(_PluginBase):
             ('VSwitch', 'notify_movie_oneshot', '通知：电影一次性搜索（默认关）'),
             ('VSwitch', 'integrated_notify', '整合通知（接管真入库，默认开）'),
             ('VSwitch', 'emby_refresh_115', '115整理后刷新Emby（默认开）'),
+            ('VSwitch', 'cd2_move_enabled', 'CD2搬运后刷新Emby（默认关，配好映射再开）'),
+            ('VTextField', 'cd2_move_mappings', 'CD2搬运映射 本地源根|网盘目标根|Emby本地前缀|Emby目标前缀（多条用分号分隔）'),
+            ('VTextField', 'cd2_move_interval_minutes', 'CD2搬运检查间隔分钟（默认 5）', 'number'),
+            ('VTextField', 'cd2_move_verify_timeout_minutes', 'CD2搬运验真超时告警分钟（默认 15）', 'number'),
+            ('VSwitch', 'cd2_move_require_dest', 'CD2搬运须目标文件存在才刷新（默认开，防误触发）'),
+            ('VSwitch', 'cd2_move_cleanup_old', 'CD2搬运清理Emby旧本地路径（默认开）'),
+            ('VSwitch', 'cd2_move_alert', 'CD2搬运缺集告警（默认开）'),
+            ('VTextField', 'cd2_move_max_per_round', 'CD2搬运单轮最多处理文件数（默认 500）', 'number'),
+            ('VSwitch', 'cd2_move_api_enabled', 'CD2 API感知搬运完成（默认开，需填CD2地址/令牌）'),
+            ('VTextField', 'cd2_move_api_interval_seconds', 'CD2 API轮询间隔秒（默认 60）', 'number'),
+            ('VSwitch', 'cd2_webhook_enabled', 'CD2 Webhook主通道（默认关，配好CD2侧Webhook与secret再开）'),
+            ('VTextField', 'cd2_webhook_secret', 'CD2 Webhook secret（与CD2侧请求头一致）', 'password'),
+            ('VTextField', 'cd2_webhook_debounce_seconds', 'CD2 Webhook防抖秒（默认 10）', 'number'),
+            ('VTextField', 'cd2_webhook_max_wait_seconds', 'CD2 Webhook最长等待秒（默认 60）', 'number'),
+            ('VTextField', 'cd2_webhook_dedup_ttl_seconds', 'CD2 Webhook去重TTL秒（默认 600）', 'number'),
+            ('VTextField', 'cd2_webhook_replay_window_seconds', 'CD2 Webhook防重放窗口秒（默认 600，0关）', 'number'),
+            ('VTextField', 'cd2_webhook_poll_interval_seconds', 'Webhook开启后CD2 API轮询降频秒（默认 300）', 'number'),
+            ('VTextField', 'cd2_webhook_path_map', 'CD2 Webhook路径前缀翻译 CD2前缀|映射前缀（可选，多条分号分隔）'),
+            ('VSelect', 'emby_refresh_via', '精准刷新通知通道（auto优先EmbyRefreshPlus）', [{"title": 'auto：优先 EmbyRefreshPlus，失败直连兜底（默认）', "value": 'auto'}, {"title": 'erp：只走 EmbyRefreshPlus', "value": 'erp'}, {"title": 'direct：直连 Emby Media/Updated', "value": 'direct'}]),
             ('VTextField', 'cd2_base', 'CD2 地址（可选）'),
             ('VTextField', 'cd2_token', 'CD2 令牌（可选）', 'password'),
             ('VSwitch', 'organize_immediate_115', '转存后立即触发115网盘整理（默认开）'),
@@ -3159,6 +3367,25 @@ class MpTtdLink(_PluginBase):
             "cd2_base": "",
             "cd2_token": "",
             "cd2_mount_prefix": "/115open",
+            "cd2_move_enabled": False,
+            "cd2_move_mappings": "",
+            "cd2_move_interval_minutes": 5,
+            "cd2_move_verify_timeout_minutes": 15,
+            "cd2_move_require_dest": True,
+            "cd2_move_cleanup_old": True,
+            "cd2_move_alert": True,
+            "cd2_move_max_per_round": 500,
+            "cd2_move_api_enabled": True,
+            "cd2_move_api_interval_seconds": 60,
+            "cd2_webhook_enabled": False,
+            "cd2_webhook_secret": "",
+            "cd2_webhook_debounce_seconds": 10,
+            "cd2_webhook_max_wait_seconds": 60,
+            "cd2_webhook_dedup_ttl_seconds": 600,
+            "cd2_webhook_replay_window_seconds": 600,
+            "cd2_webhook_poll_interval_seconds": 300,
+            "cd2_webhook_path_map": "",
+            "emby_refresh_via": "auto",
             "organize_immediate_115": True,
             "ad_video_clean": True,
             "ad_video_bases": "",
@@ -3252,6 +3479,8 @@ class MpTtdLink(_PluginBase):
         """
         if not self.get_state():
             return []
+        if not bool(getattr(self, "_show_sidebar_nav", True)):
+            return []
         return [
             {
                 "nav_key": "main",
@@ -3330,6 +3559,13 @@ class MpTtdLink(_PluginBase):
                 _apply_after_save.append(
                     lambda k=_k, val=_v: setattr(self, "_" + k, val))
                 updated[_k] = _v
+        # show_sidebar_nav（2.6.63 侧边栏显示开关，默认开，保存即时生效）
+        if "show_sidebar_nav" in p:
+            _v = _bool_field(p.get("show_sidebar_nav"))
+            full["show_sidebar_nav"] = _v
+            _apply_after_save.append(
+                lambda val=_v: setattr(self, "_show_sidebar_nav", val))
+            updated["show_sidebar_nav"] = _v
         # sync_toolbox（2.5.17 配置同步开关，布尔，点选即改立即生效）
         if "sync_toolbox" in p:
             _v = _bool_field(p.get("sync_toolbox"))
@@ -3368,6 +3604,77 @@ class MpTtdLink(_PluginBase):
             full["cd2_token"] = _ct
             _apply_after_save.append(lambda val=_ct: setattr(self, "_cd2_token", val))
             updated["cd2_token"] = "已配置" if _ct else ""
+        # cd2_move_*（2.6.59 CD2 搬运后精准刷新，点选即改立即生效）
+        for _mk in ("cd2_move_enabled", "cd2_move_require_dest",
+                    "cd2_move_cleanup_old", "cd2_move_alert",
+                    "cd2_move_api_enabled", "cd2_webhook_enabled"):
+            if _mk in p:
+                _mv = _bool_field(p.get(_mk))
+                full[_mk] = _mv
+                _apply_after_save.append(
+                    lambda k=_mk, val=_mv: setattr(self, "_" + k, val))
+                updated[_mk] = _mv
+        if "cd2_move_mappings" in p:
+            _mm = str(p.get("cd2_move_mappings") or "").strip()
+            if _mm and not self._cd2_move_parse_mappings(_mm):
+                return self._api_resp(
+                    False,
+                    "CD2搬运映射格式不对：每条为 本地源根|网盘目标根|"
+                    "Emby本地前缀|Emby目标前缀（绝对路径，多条用分号分隔）",
+                    None)
+            full["cd2_move_mappings"] = _mm
+            _apply_after_save.append(
+                lambda val=_mm: setattr(self, "_cd2_move_mappings", val))
+            updated["cd2_move_mappings"] = _mm
+        for _mk, _lo, _hi in (("cd2_move_interval_minutes", 1, 60),
+                              ("cd2_move_verify_timeout_minutes", 3, 120),
+                              ("cd2_move_max_per_round", 10, 5000),
+                              ("cd2_move_api_interval_seconds", 15, 600),
+                              ("cd2_webhook_debounce_seconds", 0, 120),
+                              ("cd2_webhook_max_wait_seconds", 10, 600),
+                              ("cd2_webhook_dedup_ttl_seconds", 60, 86400),
+                              ("cd2_webhook_replay_window_seconds", 0, 86400),
+                              ("cd2_webhook_poll_interval_seconds", 60, 3600)):
+            if _mk in p:
+                try:
+                    _mv = max(_lo, min(_hi, int(p.get(_mk))))
+                except (TypeError, ValueError):
+                    return self._api_resp(
+                        False, f"{_mk} 须为 {_lo}–{_hi} 整数", None)
+                full[_mk] = _mv
+                _apply_after_save.append(
+                    lambda k=_mk, val=_mv: setattr(self, "_" + k, val))
+                updated[_mk] = _mv
+        # cd2_webhook_secret/path_map（2.6.62，secret 不回显）
+        if "cd2_webhook_secret" in p:
+            _ws = str(p.get("cd2_webhook_secret") or "").strip()
+            full["cd2_webhook_secret"] = _ws
+            _apply_after_save.append(
+                lambda val=_ws: setattr(self, "_cd2_webhook_secret", val))
+            updated["cd2_webhook_secret"] = "已配置" if _ws else ""
+        if "cd2_webhook_path_map" in p:
+            _wp = str(p.get("cd2_webhook_path_map") or "").strip()
+            if _wp and not self._cd2_webhook_parse_path_map(_wp):
+                return self._api_resp(
+                    False,
+                    "CD2 Webhook路径翻译格式不对：每条为 "
+                    "CD2前缀|映射前缀（绝对路径，多条用分号分隔）",
+                    None)
+            full["cd2_webhook_path_map"] = _wp
+            _apply_after_save.append(
+                lambda val=_wp: setattr(
+                    self, "_cd2_webhook_path_map", val))
+            updated["cd2_webhook_path_map"] = _wp
+        if "emby_refresh_via" in p:
+            _via = str(p.get("emby_refresh_via") or "auto").strip().lower()
+            if _via not in ("auto", "erp", "direct"):
+                return self._api_resp(
+                    False, "emby_refresh_via 仅支持 auto / erp / direct",
+                    None)
+            full["emby_refresh_via"] = _via
+            _apply_after_save.append(
+                lambda val=_via: setattr(self, "_emby_refresh_via", val))
+            updated["emby_refresh_via"] = _via
         # organize_immediate_115（2.5.57 转存后立即整理开关，布尔，点选即改）
         if "organize_immediate_115" in p:
             _v = _bool_field(p.get("organize_immediate_115"))
@@ -3503,6 +3810,22 @@ class MpTtdLink(_PluginBase):
                 "methods": ["POST"],
                 "auth": "bear",
                 "summary": "详情页快捷配置：保存常用参数（持久化并即时生效，不重启容器）",
+            },
+            {
+                "path": "/cd2_move_check",
+                "endpoint": self.api_cd2_move_check,
+                "methods": ["POST"],
+                "auth": "bear",
+                "summary": "CD2搬运后精准刷新：手动跑一轮对账（dry_run 只报告不刷新）",
+            },
+            {
+                "path": "/cd2_webhook",
+                "endpoint": self.api_cd2_webhook,
+                "methods": ["POST"],
+                "auth": "apikey",
+                "allow_anonymous": True,
+                "summary": "CD2 Webhook主通道：file_system_watcher"
+                           "事件接收（独立secret鉴权，默认关）",
             },
             {
                 "path": "/status",
@@ -4605,6 +4928,7 @@ class MpTtdLink(_PluginBase):
             "display_snapshot_generated_at": snap_meta.get("generated_at", ""),
             "display_snapshot_ok": bool(snap_meta.get("ok")),
             "ledger": self._ledger_status_summary(),
+            "cd2_webhook": self._cd2_webhook_status(),
         }
 
 
@@ -7592,6 +7916,9 @@ class MpTtdLink(_PluginBase):
         # 2.6.26 记录标注终稿收尾：状态统一/无冲突移除/真实时间/存量补录清洗
         self._apply_records_labeling_rules(
             snap["recent_transfers"], snap["recent_downloads"])
+        # 2.6.58：LOCAL 无 Emby 验真证据改显已整理·待确认（存量同效）
+        self._apply_local_pending_status(
+            snap["recent_transfers"], snap["recent_downloads"])
         # 2.6.39 海报右下相对时间：shows[].last_update =
         # max(MP subscribe.last_update, 最近有效入库记录时间)。
         # 有效入库 = 非补录、状态已入库/洗版入库/已洗版/最新入库，
@@ -8078,6 +8405,11 @@ class MpTtdLink(_PluginBase):
                         rec["storage_stage"] = "SHARE_STRM"
                 if str(rec.get("status") or "") in (
                         "已入库", "最新入库", "洗版入库", "已洗版"):
+                    # 2.6.58：LOCAL 无验真证据由标注末端统一标
+                    # 「已整理·待确认」（不限 20 分钟、存量同效），
+                    # 此处只处理非 LOCAL 的 20 分钟待验真窗口。
+                    if str(rec.get("storage_stage") or "") == "LOCAL":
+                        continue
                     if (rec.get("emby_at") or rec.get("emby_preexisting")
                             or rec.get("emby_path")):
                         continue
@@ -8321,6 +8653,44 @@ class MpTtdLink(_PluginBase):
             return out
         return _dedup_exact(transfers), _dedup_exact(downloads)
 
+
+
+    @staticmethod
+    def _has_emby_evidence(rec: Dict[str, Any]) -> bool:
+        """Emby 验真证据：emby_at / emby_path（现查匹配路径）/
+        emby_preexisting（旧版已在库）任一成立。整理成功本身不是证据。"""
+        return bool(str((rec or {}).get("emby_at") or "").strip()
+                    or str((rec or {}).get("emby_path") or "").strip()
+                    or (rec or {}).get("emby_preexisting"))
+
+    @classmethod
+    def _apply_local_pending_status(cls, transfers, downloads) -> int:
+        """2.6.58 显示口径（哥哥定：入库指整理进 Emby 媒体库）：
+        LOCAL 阶段状态已入库/最新入库但无 Emby 验真证据，一律改显
+        「已整理·待确认」，不限整理后 20 分钟、存量记录同效
+        （此前超窗自动变回已入库·本地，《家在澳门》E1-E4/E8
+        搬 115 后 Emby 缺集仍显已入库实证）。已洗版/洗版入库/
+        最新入库的定稿色与文案不动：洗版类不翻，最新入库仅在
+        LOCAL 且无证据时翻（分享 STRM 最新入库不受影响）。
+        final_status/final_storage_stage 同步翻，默认合并行不冒充。
+        返回翻转条数。"""
+        n = 0
+        for rec in list(transfers or []) + list(downloads or []):
+            if not isinstance(rec, dict) or rec.get("is_failed"):
+                continue
+            if cls._has_emby_evidence(rec):
+                continue
+            if (str(rec.get("status") or "") in ("已入库", "最新入库")
+                    and str(rec.get("storage_stage") or "") == "LOCAL"):
+                rec["status"] = "已整理·待确认"
+                rec["emby_pending"] = True
+                n += 1
+            if (str(rec.get("final_status") or "") in ("已入库", "最新入库")
+                    and str(rec.get("final_storage_stage")
+                            or rec.get("storage_stage") or "") == "LOCAL"):
+                rec["final_status"] = "已整理·待确认"
+                rec["emby_pending"] = True
+        return n
 
     @classmethod
     def _apply_records_labeling_rules(cls, transfers, downloads) -> None:
@@ -10044,8 +10414,104 @@ class MpTtdLink(_PluginBase):
                     r.pop("emby_preexisting", None)
                 else:
                     r["emby_at"] = best
+            # 2.6.64：最近 3000 条窗口/剧名精确匹配漏掉的记录，
+            # 按 TMDB 多条目并集现查兜底（见下）。
+            self._enrich_pending_union_fallback(records)
         except Exception as err:
             logger.debug(f"MpTtdLink 记录 Emby 入库时间补全忽略异常: {err}")
+
+    def _enrich_pending_union_fallback(self, records) -> int:
+        """2.6.64 快照验真证据兜底：_enrich_record_emby_times 只看
+        Emby 最近登记 3000 条且按剧名精确匹配，窗口外/重命名剧的
+        记录永远拿不到 emby_at/emby_path，LOCAL 存量于是永久挂
+        「已整理·待确认」（即使集已在 Emby）。此处对仍无证据的
+        已入库记录按 TMDB 多条目并集现查（同 _emby_paths_union），
+        查到真实路径即写 emby_path 并按路径重定存储阶段；查不到
+        不写、保持待确认等存量排查补刷。分组上限 20、结果缓存
+        60 秒，防快照高频重建打爆 Emby。返回补证据条数。"""
+        groups = {}
+        for r in records or []:
+            if not isinstance(r, dict) or r.get("is_failed"):
+                continue
+            if str(r.get("status") or "") not in ("已入库", "最新入库"):
+                continue
+            if self._has_emby_evidence(r):
+                continue
+            try:
+                tid = int(r.get("tmdb_id") or 0)
+            except (TypeError, ValueError):
+                tid = 0
+            if tid <= 0:
+                continue
+            eps_s = str(r.get("eps") or "")
+            m = re.search(r"S(\d{1,2})\s*E(\d{1,4})(?:-E?(\d{1,4}))?",
+                          eps_s, re.I)
+            if m:
+                season = int(m.group(1))
+                a = int(m.group(2))
+                b = int(m.group(3)) if m.group(3) else a
+                eps = list(range(a, min(b, a + 500) + 1))
+                kind = "tv"
+            else:
+                season, eps, kind = 0, [0], "movie"
+            key = (kind, tid, season)
+            g = groups.setdefault(key, {"kind": kind, "tmdb_id": tid,
+                                        "season": season,
+                                        "title": str(r.get("title") or ""),
+                                        "eps": set(), "recs": []})
+            g["eps"].update(eps)
+            g["recs"].append((r, eps))
+        if not groups:
+            return 0
+        cache = self.__dict__.setdefault("_union_fallback_cache", {})
+        now = time.time()
+        filled = 0
+        for key, g in list(groups.items())[:20]:
+            paths_map = None
+            hit_cache = cache.get(key)
+            if hit_cache and now - float(hit_cache[0]) < 60:
+                paths_map = hit_cache[1]
+            else:
+                paths_map = self._emby_paths_union(
+                    {"kind": g["kind"], "tmdb_id": g["tmdb_id"],
+                     "season": g["season"], "title": g["title"]})
+                if paths_map is not None:
+                    cache[key] = (now, paths_map)
+            if not paths_map:
+                continue
+            for r, eps in g["recs"]:
+                paths = []
+                for ep in eps:
+                    for pth in paths_map.get(ep) or []:
+                        if pth not in paths:
+                            paths.append(pth)
+                if not paths:
+                    continue
+                # 实文件优先于分享 STRM，阶段以真实路径为准。
+                paths.sort(key=lambda p: p.lower().endswith(".strm"))
+                hit = paths[0]
+                r["emby_path"] = hit
+                r.pop("emby_pending", None)
+                try:
+                    ev = self._v2_storage_classifier().evaluate_sources(
+                        [{"Path": p} for p in paths])
+                    stg = str(ev.get("storage_stage") or "")
+                    if stg and stg != "UNKNOWN":
+                        r["storage_stage"] = stg
+                        primary = str((ev.get("primary_source") or {})
+                                      .get("Path") or "")
+                        if primary and not (
+                                primary.lower().endswith(".strm")
+                                and not hit.lower().endswith(".strm")):
+                            r["emby_path"] = primary
+                except Exception:
+                    pass
+                filled += 1
+        if filled:
+            logger.info(
+                f"MpTtdLink 快照验真并集兜底补证据 {filled} 条"
+                "（最近3000窗口外记录按 TMDB 现查确认在库）")
+        return filled
 
     def _collect_recent_downloads(self, shows_list: List[Dict[str, Any]], today: str) -> Tuple[List[Dict[str, Any]], Optional[str]]:
         """只读拉取 MP 最近 PT 下载记录与整理失败记录。
@@ -11133,6 +11599,27 @@ class MpTtdLink(_PluginBase):
             except Exception as _act_err:
                 logger.debug(f"MpTtdLink subscription_activity 读取跳过: {_act_err}")
             _sub_dl_all = sub_dl if isinstance(sub_dl, dict) else {}
+            # 2.6.68：治理标注 prepare_submission 在网关拦截后才
+            # 挂 context（第一序列实证），先查插件直提前登记表。
+            if not _sub_dl_all:
+                try:
+                    _pend = getattr(self, "_plugin_direct_pending", {}) or {}
+                    _enc_p = str(getattr(torrent_info, "enclosure", "") or "")
+                    _hit = _pend.get("enc:" + _enc_p) if _enc_p else None
+                    if not _hit:
+                        for _ep_p in (eps or [0]):
+                            _hit = _pend.get("ep:%s:%s:%s" % (
+                                tmdb_id, season, _ep_p))
+                            if _hit:
+                                break
+                    if _hit and time.time() - float(
+                            _hit.get("ts") or 0) <= 600:
+                        _sub_dl_all = {
+                            "trigger_type": "plugin_direct",
+                            "origin_channel": "mp_search",
+                            "trigger_detail": _hit.get("trigger_detail")}
+                except Exception:
+                    pass
             if _sub_dl_all.get("trigger_type") == "plugin_direct" \
                     or _sub_dl_all.get("origin_channel") == "mp_search":
                 _oc, _tt, _td = (
@@ -11803,6 +12290,29 @@ class MpTtdLink(_PluginBase):
                 except Exception as _err:
                     logger.debug(f"MpTtdLink 新入库入队忽略异常: {_err}")
             if tmdb_id is None:
+                # 2.6.60：无 TMDB 不再整段跳过验真——按标题+落点
+                # 目录排集级验真（只认落点目录路径），回写仍跳过。
+                try:
+                    _vtid, _vkind, _vseason, _veps, _vtitle = \
+                        self._claim_event_identity(data)
+                    _ti = _ev_get(data, "transferinfo")
+                    _tpath = ""
+                    for _attr in ("target_diritem", "target_item"):
+                        _obj = _ev_get(_ti, _attr) if _ti is not None else None
+                        _tpath = str(_ev_get(_obj, "path") or "")
+                        if _tpath:
+                            break
+                    if not _tpath:
+                        _fi = _ev_get(data, "fileitem")
+                        _tpath = str(_ev_get(_fi, "path") or "")
+                    if _veps:
+                        self._schedule_local_emby_verify(
+                            kind=_vkind, tmdb_id=0, season=_vseason,
+                            eps=_veps, title=_vtitle or _title_ev,
+                            target_path=_tpath)
+                except Exception as _verr0:
+                    logger.debug(
+                        f"MpTtdLink 无TMDB本地整理验真排队忽略异常: {_verr0}")
                 logger.info("MpTtdLink TransferComplete 未取到 TMDB ID，跳过回写（事件无 tmdb_id/tmdbid），仍刷新快照")
                 self._request_snapshot_refresh("MP整理完成")
                 return
@@ -11819,6 +12329,30 @@ class MpTtdLink(_PluginBase):
                         message="MP 整理完成落盘（LOCAL）", title=_ctitle)
             except Exception as _cerr:
                 logger.debug(f"MpTtdLink 整理完成推进认领忽略异常: {_cerr}")
+            # 2.6.58：MP 本地整理后集级验真（EmbyRefreshPlus 已做
+            # 首刷+剧级回查，此处不重复首刷：60 秒后按集查 Emby，
+            # 缺集才补精准刷新，超时合并告警）。目标路径取
+            # transferinfo.target_diritem/target_item/fileitem。
+            try:
+                _vtid, _vkind, _vseason, _veps, _vtitle = \
+                    self._claim_event_identity(data)
+                if _veps:
+                    _ti = _ev_get(data, "transferinfo")
+                    _tpath = ""
+                    for _attr in ("target_diritem", "target_item"):
+                        _obj = _ev_get(_ti, _attr) if _ti is not None else None
+                        _tpath = str(_ev_get(_obj, "path") or "")
+                        if _tpath:
+                            break
+                    if not _tpath:
+                        _fi = _ev_get(data, "fileitem")
+                        _tpath = str(_ev_get(_fi, "path") or "")
+                    self._schedule_local_emby_verify(
+                        kind=_vkind, tmdb_id=tmdb_id, season=_vseason,
+                        eps=_veps, title=_vtitle or _title_ev,
+                        target_path=_tpath)
+            except Exception as _verr2:
+                logger.debug(f"MpTtdLink 本地整理验真排队忽略异常: {_verr2}")
             links = self._load_links()
             sid = None
             for k, link in links.items():
@@ -15255,6 +15789,30 @@ class MpTtdLink(_PluginBase):
                     except Exception as _gerr:
                         logger.debug(f"MpTtdLink 订阅治理标注不可用: {_gerr}")
                         _gov = None
+                # 2.6.68：提交前登记插件直提证据，网关拦截建
+                # claim 时直接认 mp_search，不再锁 unknown→MP-PT。
+                try:
+                    _pend = getattr(self, "_plugin_direct_pending", None)
+                    if not isinstance(_pend, dict):
+                        _pend = {}
+                        self._plugin_direct_pending = _pend
+                    _now_p = time.time()
+                    for _k in [k for k, v in _pend.items()
+                               if _now_p - float((v or {}).get("ts") or 0) > 600]:
+                        _pend.pop(_k, None)
+                    _trig_p = ctx.get("trigger_label") or "插件直提"
+                    if enc:
+                        _pend["enc:" + str(enc)] = {
+                            "ts": _now_p, "trigger_detail": _trig_p}
+                    for _ep_p in ([0] if is_movie else
+                                  [int(e) for e in covers if int(e) >= 1]):
+                        _pend["ep:%s:%s:%s" % (
+                            plan.get("tmdb_id"),
+                            0 if is_movie else plan.get("season"),
+                            _ep_p)] = {"ts": _now_p,
+                                       "trigger_detail": _trig_p}
+                except Exception:
+                    pass
                 try:
                     try:
                         dl_res = ctx["DownloadChain"]().download_single(
@@ -30390,6 +30948,10 @@ class MpTtdLink(_PluginBase):
                 "plugin_direct": bool(
                     sub_dl.get("trigger_type") == "plugin_direct"
                     or sub_dl.get("origin_channel") == "mp_search"),
+                "origin_channel": str(
+                    sub_dl.get("origin_channel") or "").strip(),
+                "trigger_detail": str(
+                    sub_dl.get("trigger_detail") or "").strip(),
                 "downloader": str(
                     getattr(rec, "downloader", None) or "").strip(),
                 "download_hash": str(
@@ -30927,13 +31489,27 @@ class MpTtdLink(_PluginBase):
             if _engine == "mp_qb":
                 _full = _fields.get("channel_full") or "MP-PT"
                 if _fields.get("origin_channel") == "unknown":
-                    # claim 历史未知但下载行有 activity 证据时
-                    # 显具体渠道（展示层，claims 事实层不回写）。
+                    # claim 历史未知但下载行有触发证据时显具体
+                    # 渠道（展示层，claims 事实层不回写）。
+                    # 2.6.68：补认 plugin_direct/origin_channel
+                    # （第一序列下载 note 有 mp_search 证据，
+                    # 此前只认 activity 致通知兜底 MP-PT）。
                     _dl_act = str((dl or {}).get(
                         "subscription_activity") or "").lower()
-                    if _dl_act in ("search", "mp_search"):
+                    _dl_oc = str((dl or {}).get(
+                        "origin_channel") or "").strip()
+                    if (dl or {}).get("plugin_direct") \
+                            or _dl_oc == "mp_search" \
+                            or _dl_act in ("search", "mp_search"):
                         _full = "MP搜索"
-                    elif _dl_act in ("refresh", "rss", "rss_refresh"):
+                        if not _fields.get("trigger_detail") or \
+                                "未知" in str(
+                                    _fields.get("trigger_detail")):
+                            _fields["trigger_detail"] = str(
+                                (dl or {}).get("trigger_detail")
+                                or "插件直提")
+                    elif _dl_oc == "mp_rss" or _dl_act in (
+                            "refresh", "rss", "rss_refresh"):
                         _full = "MP-RSS"
                 return MpTtdLink._guard_notify_source(
                     _source_label_with_trigger(
@@ -32117,7 +32693,9 @@ class MpTtdLink(_PluginBase):
                 "🔄" if is_wash else "⏬",
                 title, ("(%s)" % year) if year else "",
                 "洗版下载" if is_wash else "开始下载")
-            lines = ["🕐 时间：%s" % datetime.now(_CST_TZ).strftime(
+            # 2.6.65 哥哥定：下载通知「时间」改「下载」，表示从
+            # 什么时候开始下载（DownloadAdded 触发时刻）。
+            lines = ["🕐 下载：%s" % datetime.now(_CST_TZ).strftime(
                 "%Y-%m-%d %H:%M:%S")]
             if kind == "tv" and info.get("episodes"):
                 _ep_t = self._fmt_episode_list(
@@ -32130,6 +32708,9 @@ class MpTtdLink(_PluginBase):
                     info["torrent_name"], 200))
             if info.get("site"):
                 lines.append("🌐 站点：%s" % info["site"])
+            # 2.6.65 哥哥定：小组放站点下方，分类下移。
+            if info.get("group"):
+                lines.append("👥 小组：%s" % info["group"])
             category = str(info.get("category") or "").strip()
             if not category and info.get("tmdb_id"):
                 # 2.5.37 类别缺失按 TMDB 推导（与真入库/转存同口径；
@@ -32142,8 +32723,6 @@ class MpTtdLink(_PluginBase):
                         f"MpTtdLink 整合通知下载分类推导失败: {err}")
             if category:
                 lines.append("📁 分类：%s" % category)
-            if info.get("group"):
-                lines.append("👥 小组：%s" % info["group"])
             quality = self._integrated_title_quality(
                 info.get("torrent_name"), info.get("description"))
             size_text = ""
@@ -33413,8 +33992,12 @@ class MpTtdLink(_PluginBase):
                     locations.append(str(loc))
         return locations
 
-    def _emby_refresh_115_paths(self, target_paths: List[str]) -> Dict[str, Any]:
-        """按落点路径精准刷新 Emby。没配 Emby 自动不生效（只提示一次、不报错）。"""
+    def _emby_refresh_115_paths(self, target_paths: List[str],
+                                library_fallback: bool = True) -> Dict[str, Any]:
+        """按落点路径精准刷新 Emby。没配 Emby 自动不生效（只提示一次、不报错）。
+        library_fallback=False 时只发 Media/Updated 目录精准刷新，
+        不再刷所属媒体库条目（MP 本地整理验真补刷用，避免与
+        EmbyRefreshPlus 的首刷重复重刷整库）。"""
         result: Dict[str, Any] = {"ok": False, "submitted": [],
                                   "reason": ""}
         paths = [str(p or "").strip() for p in (target_paths or [])
@@ -33444,24 +34027,19 @@ class MpTtdLink(_PluginBase):
         if not mapped:
             result["reason"] = "落点路径映射为空"
             return result
-        try:
-            from app.utils.http import RequestUtils
-            res = RequestUtils().post_res(
-                f"{host}emby/Library/Media/Updated",
-                params={"api_key": apikey},
-                json={"Updates": [{"Path": p, "UpdateType": "Created"}
-                                   for p in mapped]})
-            status = getattr(res, "status_code", None)
-        except Exception as err:
-            logger.warning(f"MpTtdLink 115整理后刷新Emby 提交失败: {err}")
-            result["reason"] = f"提交失败：{err}"
-            return result
-        if status is not None and 200 <= int(status) < 300:
+        # 2.6.60 架构定版：精准通知统一经 EmbyRefreshPlus
+        # （auto 失败直连兜底），不再各刷各的。
+        status = 204 if self._emby_precise_notify(
+            [{"Path": p, "UpdateType": "Created"} for p in mapped],
+            source="115整理/本地验真补刷") else None
+        if status is not None:
             result["ok"] = True
             result["submitted"] = mapped
             logger.info(
                 f"MpTtdLink 115整理后刷新Emby：已提交 {len(mapped)} 个落点路径"
                 f"精准刷新（HTTP {status}）")
+            if not library_fallback:
+                return result
             # 兜底：Media/Updated 对库内尚无条目的新文件夹可能不触发扫描
             # （实测斗破落点 204 后无扫描），再按落点所属媒体库条目刷新一次，
             # 只刷命中的那个库，不全库扫。
@@ -33629,6 +34207,14 @@ class MpTtdLink(_PluginBase):
                     n = int(x.get("n") or 0) + 1
                     if n < 2:
                         keep.append({"path": x["path"], "ts": now_ts, "n": n})
+                    else:
+                        # 2.6.60：900 秒兜底重刷后不再静默放弃——
+                        # 落点已排逐集验真（180/600/1500 秒），仍缺
+                        # 集超时合并告警；此处只记日志不重复告警。
+                        logger.info(
+                            "MpTtdLink 115整理后刷新Emby：900 秒兜底"
+                            f"重刷完成 {x['path']}，后续由逐集验真"
+                            "确认进库、超时告警")
                 else:
                     keep.append(x)
             pending = keep[-200:]
@@ -33636,6 +34222,7 @@ class MpTtdLink(_PluginBase):
             self._save_data_safe(self.EMBY_REFRESH_115_LEDGER_KEY, ledger)
         targets: List[str] = []
         record_ids: List[str] = []
+        fresh_recs: List[Dict[str, Any]] = []
         for rec in records or []:
             if not isinstance(rec, dict):
                 continue
@@ -33651,6 +34238,7 @@ class MpTtdLink(_PluginBase):
                 continue
             rid = str(rec.get("id") or target)
             record_ids.append(rid)
+            fresh_recs.append({"rid": rid, "target": target, "rec": rec})
             if target not in targets:
                 targets.append(target)
         if not targets:
@@ -33662,6 +34250,52 @@ class MpTtdLink(_PluginBase):
         # 2.5.68：先 CD2 强制刷新目录链，再排 Emby 延迟 60 秒首刷
         # （900 秒兜底），不再立即刷 Emby（CD2 缓存未更新时立即刷打空）。
         self._cd2_refresh_targets(targets)
+        # 2.6.60：115 网盘整理后逐集验真+超时告警。此前只有
+        # 60/900 秒两档重刷、之后静默放弃，Emby 没扫到也无人
+        # 知晓。现按剧/电影分组排验真（180/600/1500 秒，覆盖
+        # 首刷与兜底后），只认落点目录下的 Emby 路径（多版本
+        # 并集查询，旧 STRM/本地版不冒充），缺集补精准刷新，
+        # 超时合并告警去重。无 TMDB 的按标题+落点目录验真。
+        try:
+            _fresh_set = set(fresh_ids)
+            _vgroups: Dict[Any, Dict[str, Any]] = {}
+            for _fr in fresh_recs:
+                if _fr["rid"] not in _fresh_set:
+                    continue
+                _rec = _fr["rec"]
+                try:
+                    _tid = int(_rec.get("tmdb_id") or 0)
+                except (TypeError, ValueError):
+                    _tid = 0
+                try:
+                    _ep = int(_rec.get("episode_num") or 0)
+                except (TypeError, ValueError):
+                    _ep = 0
+                try:
+                    _season = int(_rec.get("season_num") or 0)
+                except (TypeError, ValueError):
+                    _season = 0
+                _kind = "tv" if _ep > 0 else "movie"
+                if _kind == "tv" and _season <= 0:
+                    _season = 1
+                _title = str(_rec.get("title") or "").strip()
+                _gkey = (_kind, _tid, _season, _title)
+                _g = _vgroups.setdefault(_gkey, {
+                    "kind": _kind, "tmdb_id": _tid, "season": _season,
+                    "title": _title, "eps": set(), "paths": set()})
+                _g["eps"].add(_ep)
+                _g["paths"].add(_fr["target"])
+            for _g in _vgroups.values():
+                for _path in sorted(_g["paths"]):
+                    self._schedule_local_emby_verify(
+                        kind=_g["kind"], tmdb_id=_g["tmdb_id"],
+                        season=_g["season"], eps=sorted(_g["eps"]),
+                        title=_g["title"], target_path=_path,
+                        source="115", delays=(180, 600, 1500),
+                        source_label="115网盘整理",
+                        expected_stage="CD2_115")
+        except Exception as _verr:
+            logger.warning(f"MpTtdLink 115整理验真排队异常: {_verr}")
         done.update(fresh_ids)
         ledger["ids"] = sorted(done)[-2000:]
         if self._ledger_emby_service() is not None:
@@ -33675,6 +34309,2184 @@ class MpTtdLink(_PluginBase):
         ledger["updated_at"] = datetime.now(_CST_TZ).isoformat(
             timespec="seconds")
         self._save_data_safe(self.EMBY_REFRESH_115_LEDGER_KEY, ledger)
+
+
+    # ---------- 2.6.58 MP 本地整理后集级验真/补刷/超时告警 ----------
+    # 接力口径：EmbyRefreshPlus 监听 TransferComplete 做首刷
+    # （防抖 10 秒 Media/Updated）+ 90 秒剧级回查 + 1/5/15 分钟
+    # 重试；其回查只认剧集条目存在，同剧已有旧集时新集未进库也
+    # 报「回查确认」（《家在澳门》实证）。MpTtdLink 此处不重复
+    # 首刷，只补集级验真：整理后 60 秒按集查 Emby，缺集才补
+    # Media/Updated 精准刷新（不刷整库条目），180/600 秒复查，
+    # 仍缺合并一条告警（日志 + 插件通知，台账去重防刷屏）。
+    LOCAL_VERIFY_DELAYS = (60, 180, 600)
+    LOCAL_VERIFY_ALERT_KEY = "local_verify_alerts"
+
+    @staticmethod
+    def _map_local_target_path(target_path: Any,
+                               locations: List[str]) -> str:
+        """MP 本地整理落点 → Emby 路径：落点含某库根末段分类目录
+        （如 01-国产剧）时从该段起拼到对应库根下；已是库根下
+        绝对路径原样；推导不出返回空（不猜、不发无效刷新）。"""
+        raw = str(target_path or "").strip().replace("\\", "/")
+        raw = "/".join(seg.strip() for seg in raw.split("/") if seg.strip())
+        if not raw:
+            return ""
+        raw_abs = "/" + raw
+        locs = [str(x or "").strip().replace("\\", "/").rstrip("/")
+                for x in (locations or [])]
+        locs = [x for x in locs if x]
+        for loc in locs:
+            if raw_abs == loc or raw_abs.startswith(loc + "/"):
+                return raw_abs
+        segs = [x for x in raw.split("/") if x]
+        # 优先本地库根（/media/…），CD2/STRM 库根同名分类不抢本地落点
+        ordered = sorted(locs, key=lambda x: (
+            0 if x.startswith("/media/") else 1, -len(x)))
+        for loc in ordered:
+            base = loc.rsplit("/", 1)[-1]
+            if base and base in segs:
+                idx = segs.index(base)
+                return loc + ("/" + "/".join(segs[idx + 1:])
+                              if idx + 1 < len(segs) else "")
+        return ""
+
+    def _schedule_local_emby_verify(self, *, kind: Any, tmdb_id: Any,
+                                    season: Any, eps: Any, title: str = "",
+                                    target_path: str = "",
+                                    source: str = "local",
+                                    delays: Any = None,
+                                    source_label: str = "MP本地整理",
+                                    expected_stage: str = "LOCAL") -> bool:
+        """排一轮整理后逐集验真（本地/115 共用）：同来源同剧同季
+        合并集数与落点，防抖不刷屏。无 TMDB 时按标题+落点目录
+        验真（只认落点目录下的 Emby 路径，不猜条目归属）。"""
+        if not getattr(self, "_enabled", False):
+            return False
+        try:
+            tid = int(tmdb_id or 0)
+        except (TypeError, ValueError):
+            tid = 0
+        ep_list = self._claim_eps(kind, eps)
+        if not ep_list:
+            return False
+        if tid <= 0 and not (str(title or "").strip()
+                             and str(target_path or "").strip()):
+            logger.info(
+                "MpTtdLink 整理验真跳过（无 TMDB 且无标题/落点，"
+                f"无法安全验真）：title={title!r} path={target_path!r}")
+            return False
+        is_movie = str(kind or "").lower() in ("movie", "电影")
+        try:
+            season_i = 0 if is_movie else int(season or 1)
+        except (TypeError, ValueError):
+            season_i = 1
+        delay_tuple = tuple(int(x) for x in (delays or ())
+                            if int(x) > 0) or self.LOCAL_VERIFY_DELAYS
+        key = (str(source or "local"), "movie" if is_movie else "tv",
+               tid, season_i,
+               "" if tid > 0 else str(title or "").strip())
+        lock = self.__dict__.setdefault(
+            "_local_verify_lock", threading.Lock())
+        with lock:
+            pending = self.__dict__.setdefault("_local_verify_pending", {})
+            entry = pending.get(key)
+            if entry is None:
+                entry = {"kind": key[1], "tmdb_id": tid,
+                         "season": season_i, "eps": set(),
+                         "title": str(title or ""), "paths": set(),
+                         "attempt": 0, "key": key,
+                         "source": str(source or "local"),
+                         "source_label": str(source_label or "MP本地整理"),
+                         "expected_stage": str(expected_stage or "LOCAL"),
+                         "delays": delay_tuple,
+                         "due": time.time() + delay_tuple[0],
+                         "first_at": time.time()}
+                pending[key] = entry
+            entry["eps"].update(ep_list)
+            if title:
+                entry["title"] = str(title)
+            if target_path:
+                entry["paths"].add(str(target_path))
+            if self.__dict__.get("_local_verify_worker_running"):
+                return True
+            self.__dict__["_local_verify_worker_running"] = True
+        threading.Thread(target=self._local_verify_worker,
+                         name="mpttdlink-local-verify",
+                         daemon=True).start()
+        return True
+
+    def _local_verify_worker(self) -> None:
+        try:
+            while True:
+                time.sleep(5)
+                now = time.time()
+                due_entries = []
+                lock = self.__dict__.setdefault(
+                    "_local_verify_lock", threading.Lock())
+                with lock:
+                    pending = self.__dict__.get(
+                        "_local_verify_pending") or {}
+                    for key in list(pending):
+                        if float(pending[key].get("due") or 0) <= now:
+                            due_entries.append(pending.pop(key))
+                    if not pending and not due_entries:
+                        self.__dict__["_local_verify_worker_running"] = False
+                        return
+                for entry in due_entries:
+                    try:
+                        self._local_verify_round(entry)
+                    except Exception as err:
+                        logger.warning(
+                            f"MpTtdLink 本地整理验真异常《{entry.get('title')}》"
+                            f"tmdb={entry.get('tmdb_id')}: {err}")
+        except Exception as err:
+            logger.warning(f"MpTtdLink 本地整理验真调度异常: {err}")
+            self.__dict__["_local_verify_worker_running"] = False
+
+    def _emby_paths_union(self, entry: Dict[str, Any]):
+        """Emby 多条目并集查询 {集号: [全部路径]}（2.6.60）。
+
+        同一剧/电影在 Emby 可能有多个条目（本地版/115 实体/
+        分享 STRM 各成一条、重复条目），只查单个条目会把另一
+        条目里的集误判缺集或拿旧版本路径冒充新落点。此处按
+        AnyProviderIdEquals 精确查 + 标题 SearchTerm 兜底，
+        合并全部同 TMDB 条目的全部集路径；调用方再按落点
+        目录/前缀判定。查询失败返回 None（不判缺、不告警）；
+        确认无条目返回 {}。"""
+        emby = self._ledger_emby_service()
+        if emby is None:
+            return None
+        host = getattr(emby, "_host", None)
+        apikey = getattr(emby, "_apikey", None)
+        if not host or not apikey:
+            return None
+        tid = int(entry.get("tmdb_id") or 0)
+        title = str(entry.get("title") or "")
+        if tid <= 0:
+            return None
+        try:
+            from app.utils.http import RequestUtils
+            item_type = "Movie" if entry.get("kind") == "movie" \
+                else "Series"
+            items: List[Dict[str, Any]] = []
+            seen_ids = set()
+            queries = [{"AnyProviderIdEquals": f"tmdb.{tid}"}]
+            if title:
+                queries.append({"SearchTerm": title})
+            for extra in queries:
+                params = {"api_key": apikey,
+                          "IncludeItemTypes": item_type,
+                          "Recursive": "true",
+                          "Fields": "ProviderIds,Path"}
+                params.update(extra)
+                res = RequestUtils().get_res(f"{host}emby/Items", params)
+                if res is None:
+                    return None
+                for item in (res.json().get("Items") or []):
+                    if str((item.get("ProviderIds") or {}).get("Tmdb")
+                           or "") != str(tid):
+                        continue
+                    iid = str(item.get("Id") or "")
+                    if iid and iid in seen_ids:
+                        continue
+                    seen_ids.add(iid)
+                    items.append(item)
+            if entry.get("kind") == "movie":
+                paths = []
+                for item in items:
+                    path = str(item.get("Path") or "")
+                    if path and path not in paths:
+                        paths.append(path)
+                return {0: paths} if items else {}
+            out: Dict[int, List[str]] = {}
+            for item in items:
+                sid = str(item.get("Id") or "")
+                if not sid:
+                    continue
+                eres = RequestUtils().get_res(
+                    f"{host}emby/Shows/{sid}/Episodes",
+                    {"Season": int(entry.get("season") or 1),
+                     "IsMissing": "false", "api_key": apikey,
+                     "Fields": "Path"})
+                if eres is None:
+                    return None
+                for eitem in (eres.json().get("Items") or []):
+                    try:
+                        ep = int(eitem.get("IndexNumber"))
+                    except (TypeError, ValueError):
+                        continue
+                    path = str(eitem.get("Path") or "")
+                    if path and path not in out.setdefault(ep, []):
+                        out[ep].append(path)
+            return out
+        except Exception as err:
+            logger.warning(
+                f"MpTtdLink Emby 并集查询失败《{title}》"
+                f"tmdb={tid}: {err}")
+            return None
+
+    def _emby_paths_by_dirs(self, title: str, dirs: Any,
+                            kind: str = "tv"):
+        """无 TMDB 验真：按标题搜 Emby 条目，只认落点目录下的
+        路径 {集号: [路径]}。目录精确匹配防同名串剧；搜不到
+        返回 {}，查询失败返回 None（不判缺）。"""
+        emby = self._ledger_emby_service()
+        if emby is None:
+            return None
+        host = getattr(emby, "_host", None)
+        apikey = getattr(emby, "_apikey", None)
+        title = str(title or "").strip()
+        dir_list = [str(d or "").rstrip("/") for d in (dirs or [])
+                    if str(d or "").strip()]
+        if not host or not apikey or not title or not dir_list:
+            return None
+        try:
+            from app.utils.http import RequestUtils
+            item_type = "Movie" if kind == "movie" else "Episode"
+            res = RequestUtils().get_res(
+                f"{host}emby/Items",
+                {"api_key": apikey, "IncludeItemTypes": item_type,
+                 "Recursive": "true", "SearchTerm": title,
+                 "Fields": "Path"})
+            if res is None:
+                return None
+            out: Dict[int, List[str]] = {}
+            for item in (res.json().get("Items") or []):
+                path = str(item.get("Path") or "")
+                if not path or not any(
+                        path == d or path.startswith(d + "/")
+                        for d in dir_list):
+                    continue
+                if kind == "movie":
+                    ep = 0
+                else:
+                    try:
+                        ep = int(item.get("IndexNumber"))
+                    except (TypeError, ValueError):
+                        m = re.search(r"\bS\d{1,2}E(\d{1,4})\b",
+                                      path, re.I)
+                        if not m:
+                            continue
+                        ep = int(m.group(1))
+                if path not in out.setdefault(ep, []):
+                    out[ep].append(path)
+            return out
+        except Exception as err:
+            logger.warning(
+                f"MpTtdLink Emby 落点目录查询失败《{title}》: {err}")
+            return None
+
+    def _verify_expected_dirs(self, entry: Dict[str, Any]) -> List[str]:
+        """验真期望落点目录（Emby 路径）：115 用落点映射，
+        本地用本地落点映射；推导不出返回空（退回任意路径判定，
+        不因映射失败误报缺集）。"""
+        emby = self._ledger_emby_service()
+        locations = (self._emby_refresh_115_locations(emby)
+                     if emby else [])
+        dirs: List[str] = []
+        for path in sorted(entry.get("paths") or []):
+            if entry.get("source") == "115":
+                mapped = self._emby_map_target_path(path, locations)
+            else:
+                mapped = self._map_local_target_path(path, locations)
+            if not mapped:
+                continue
+            # 落点可能是文件或目录：判定用 ==落点 或 落点目录
+            # 前缀。绝不放宽到父目录（分类目录下同名/他剧路径
+            # 会冒充进库）。
+            cand = mapped.rstrip("/")
+            if cand and cand not in dirs:
+                dirs.append(cand)
+        return dirs
+
+    def _local_verify_missing(self, entry: Dict[str, Any]):
+        """集级验真：返回缺集列表；查询失败返回 None（不判缺、
+        不告警，按下一档重试）。2.6.60 改多条目并集查询 +
+        落点目录精确匹配：同集在 Emby 有多版本时，只认落点
+        目录下的路径为本次整理进库证据（旧 STRM/旧本地版不
+        冒充）；落点推导不出时退回任意路径判定。验真到的集
+        推进 claim VERIFIED（无 TMDB 只记日志不推进）。"""
+        tid = int(entry.get("tmdb_id") or 0)
+        season = int(entry.get("season") or 0)
+        title = str(entry.get("title") or "")
+        want = sorted(entry["eps"])
+        expected_dirs = self._verify_expected_dirs(entry)
+        if tid > 0:
+            paths_map = self._emby_paths_union(entry)
+        else:
+            paths_map = self._emby_paths_by_dirs(
+                title, expected_dirs, entry.get("kind") or "tv")
+        if paths_map is None:
+            return None
+        present: Dict[int, str] = {}
+        for ep in want:
+            paths = paths_map.get(ep) or []
+            hit = ""
+            if expected_dirs:
+                hit = next(
+                    (pth for pth in paths if any(
+                        pth == d or pth.startswith(d + "/")
+                        for d in expected_dirs)), "")
+            elif paths:
+                hit = paths[0]
+            if hit:
+                present[ep] = hit
+        missing = [ep for ep in want if ep not in present]
+        verified = [ep for ep in want if ep in present]
+        label = str(entry.get("source_label") or "MP本地整理")
+        if verified:
+            for ep in verified:
+                path = present.get(ep) or ""
+                stage = str(entry.get("expected_stage") or "LOCAL")
+                try:
+                    _stg, _src = self._v2_storage_classifier(
+                    ).classify_path(path)
+                    if _stg in ("LOCAL", "CD2_115", "SHARE_STRM"):
+                        stage = _stg
+                except Exception as _cls_err:
+                    logger.debug(
+                        f"MpTtdLink 整理验真介质分类忽略异常: {_cls_err}")
+                if tid > 0:
+                    self._claim_advance(
+                        kind=entry["kind"], tmdb_id=tid, season=season,
+                        eps=[ep], action="verified",
+                        storage_stage=stage,
+                        actor="local_verify" if entry.get("source")
+                        != "115" else "organize_115_verify",
+                        message=f"{label}集级验真（{stage}）",
+                        title=title,
+                        verified_media={"path": path})
+            logger.info(
+                f"MpTtdLink {label}集级验真《{title}》S{season} "
+                f"已进 Emby {verified}"
+                + (f"，仍缺 {missing}" if missing else ""))
+            self._request_snapshot_refresh(f"{label}集级验真")
+        return missing
+
+    def _local_verify_round(self, entry: Dict[str, Any]) -> None:
+        missing = self._local_verify_missing(entry)
+        if missing is not None and not missing:
+            return
+        attempt = int(entry.get("attempt") or 0)
+        title = str(entry.get("title") or "")
+        label = str(entry.get("source_label") or "MP本地整理")
+        delays = tuple(entry.get("delays") or self.LOCAL_VERIFY_DELAYS)
+        if missing:
+            # 缺集才补精准刷新（首刷已做过，不重复整库刷）
+            emby = self._ledger_emby_service()
+            locations = (self._emby_refresh_115_locations(emby)
+                         if emby else [])
+            mapped = []
+            for path in sorted(entry.get("paths") or []):
+                if entry.get("source") == "115":
+                    m = self._emby_map_target_path(path, locations)
+                else:
+                    m = self._map_local_target_path(path, locations)
+                if m and m not in mapped:
+                    mapped.append(m)
+            if mapped:
+                res = self._emby_refresh_115_paths(
+                    mapped, library_fallback=False)
+                logger.info(
+                    f"MpTtdLink {label}验真缺集补刷《{title}》"
+                    f"S{entry['season']} 缺 {missing}，精准刷新 "
+                    f"{mapped} ok={bool(res.get('ok'))}")
+            else:
+                logger.warning(
+                    f"MpTtdLink {label}验真缺集《{title}》"
+                    f"S{entry['season']} 缺 {missing}，落点推导不出 "
+                    f"Emby 路径，未补刷 paths={sorted(entry.get('paths') or [])}")
+        if attempt + 1 < len(delays):
+            entry = dict(entry)
+            entry["eps"] = set(missing) if missing else set(entry["eps"])
+            entry["attempt"] = attempt + 1
+            entry["due"] = time.time() + delays[attempt + 1]
+            lock = self.__dict__.setdefault(
+                "_local_verify_lock", threading.Lock())
+            with lock:
+                pending = self.__dict__.setdefault(
+                    "_local_verify_pending", {})
+                key = entry.get("key") or (
+                    entry.get("source") or "local", entry["kind"],
+                    entry["tmdb_id"], entry["season"], "")
+                cur = pending.get(key)
+                if cur is not None:
+                    cur["eps"].update(entry["eps"])
+                    cur["paths"].update(entry["paths"])
+                else:
+                    pending[key] = entry
+            return
+        if missing:
+            self._alert_local_verify_timeout(entry, missing)
+        else:
+            logger.warning(
+                f"MpTtdLink {label}验真查询持续失败《{title}》"
+                f"tmdb={entry['tmdb_id']}，不判缺集（等对账/快照验真）")
+
+    def _alert_local_verify_timeout(self, entry: Dict[str, Any],
+                                    missing: List[int]) -> bool:
+        """超时未进库合并告警：同来源同剧同季同缺集同日只发一次。"""
+        title = str(entry.get("title") or "未知")
+        season = int(entry["season"])
+        label = str(entry.get("source_label") or "MP本地整理")
+        eps_txt = ("电影" if entry["kind"] == "movie"
+                   else f"S{season:02d} " + "、".join(
+                       f"E{ep}" for ep in missing))
+        logger.warning(
+            f"MpTtdLink {label}超时未进 Emby《{title}》{eps_txt}："
+            "集级验真与精准补刷后仍缺集，记录保持已整理·待确认")
+        day = datetime.now(_CST_TZ).strftime("%Y-%m-%d")
+        dedup_key = (f"{entry.get('source') or 'local'}:"
+                     f"{entry['tmdb_id']}:{title}:{season}:"
+                     f"{','.join(str(e) for e in missing)}:{day}")
+        try:
+            alerts = self._load_data(self.LOCAL_VERIFY_ALERT_KEY, [])
+            if not isinstance(alerts, list):
+                alerts = []
+            if dedup_key in alerts:
+                return False
+            alerts = (alerts + [dedup_key])[-200:]
+            self._save_data_safe(self.LOCAL_VERIFY_ALERT_KEY, alerts)
+        except Exception as err:
+            logger.debug(f"MpTtdLink 整理验真告警台账忽略异常: {err}")
+        now_txt = datetime.now(_CST_TZ).strftime("%Y-%m-%d %H:%M:%S")
+        return bool(self._notify(
+            f"⚠️ 《{title}》\n整理后未进 Emby",
+            f"📡 来源：{label}\n🕐 时间：{now_txt}\n"
+            f"📺 季集：{eps_txt}\n"
+            "集级验真与精准补刷后仍未在 Emby 查到，"
+            "记录已标「已整理·待确认」，请查 Emby 扫描/挂载。",
+            category="failure"))
+
+    # ---------- 2.6.64 存量待确认排查收尾 ----------
+    # 根因（2026-12-23 一念永恒 S04E25/遮天 E195/武神主宰
+    # E720/炼气十万年 E405 实证）：四集 12-22 本地整理后 claim
+    # 已 VERIFIED，12-23 05:00 CD2 搬 115 删本地，Emby 删本地
+    # 条目、115 实体未扫（只剩分享 STRM 缺最新集）；2.6.58 集级
+    # 验真队列纯内存只认整理事件、2.6.59 搬运监测基线在搬运后
+    # 才建，两边都覆盖不到存量，快照 enrich 又只看最近 3000 条，
+    # 于是挂「已整理·待确认」无人补刷、无人告警（告警台账为空）。
+    # 本环周期扫描快照待确认记录 + ORGANIZED/VERIFY_WARN 认领，
+    # 按 claim 落点推导本地/115 两侧目录排逐集验真（缺集精准
+    # 补刷、超时合并告警去重）；同组 6 小时冷却防反复刷。
+    PENDING_STOCK_STATE_KEY = "pending_stock_sweep"
+    PENDING_STOCK_COOLDOWN = 6 * 3600
+    PENDING_STOCK_MIN_AGE = 15 * 60
+
+    def _stock_verify_dirs(self, claim_path: str) -> List[str]:
+        """claim 落点文件 → 待验目录（本地目录 + CD2 映射目标目录）。"""
+        dirs: List[str] = []
+        raw = str(claim_path or "").strip().replace("\\", "/")
+        if not raw:
+            return dirs
+        local_dir = raw.rsplit("/", 1)[0] if "/" in raw else raw
+        if local_dir:
+            dirs.append(local_dir)
+        try:
+            mappings = self._cd2_move_parse_mappings(
+                getattr(self, "_cd2_move_mappings", ""))
+        except Exception:
+            mappings = []
+        for mapping in mappings:
+            emby_local = str(mapping.get("emby_local") or "").rstrip("/")
+            emby_dest = str(mapping.get("emby_dest") or "").rstrip("/")
+            if (emby_local and emby_dest and (
+                    local_dir == emby_local
+                    or local_dir.startswith(emby_local + "/"))):
+                dest_dir = emby_dest + local_dir[len(emby_local):]
+                if dest_dir not in dirs:
+                    dirs.append(dest_dir)
+        return dirs
+
+    def _pending_stock_sweep_once(self, force: bool = False) -> Dict[str, Any]:
+        """扫存量待确认并排验真。节流 15 分钟（首轮立即），
+        同组冷却 6 小时落盘，重启不重复刷屏。"""
+        result = {"checked": 0, "enqueued": 0, "cooldown": 0}
+        if not getattr(self, "_enabled", False):
+            return result
+        now = time.time()
+        last = float(getattr(self, "_pending_stock_last", 0) or 0)
+        if not force and last and now - last < 900:
+            return result
+        self._pending_stock_last = now
+        groups: Dict[Any, Dict[str, Any]] = {}
+
+        def _add(kind, tid, season, title, eps, dirs):
+            if not eps:
+                return
+            key = (kind, int(tid or 0), int(season or 0),
+                   "" if tid else str(title or ""))
+            g = groups.setdefault(key, {"kind": kind, "tmdb_id": int(tid or 0),
+                                        "season": int(season or 0),
+                                        "title": str(title or ""),
+                                        "eps": set(), "dirs": set()})
+            g["eps"].update(eps)
+            g["dirs"].update(dirs or [])
+
+        # ① 快照待确认记录（展示口径的存量全集）
+        snap = self._load_data("display_snapshot", {}) or {}
+        cl = None
+        for field in ("recent_transfers", "recent_downloads"):
+            for rec in snap.get(field) or []:
+                if not isinstance(rec, dict) or rec.get("is_failed"):
+                    continue
+                if "待确认" not in str(rec.get("status") or "") and \
+                        "待确认" not in str(rec.get("final_status") or ""):
+                    continue
+                org = self._parse_time(rec.get("organize_at")
+                                       or rec.get("at_raw") or "")
+                if org is not None and \
+                        now - org.timestamp() < self.PENDING_STOCK_MIN_AGE:
+                    continue
+                result["checked"] += 1
+                try:
+                    tid = int(rec.get("tmdb_id") or 0)
+                except (TypeError, ValueError):
+                    tid = 0
+                m = re.search(r"S(\d{1,2})\s*E(\d{1,4})(?:-E?(\d{1,4}))?",
+                              str(rec.get("eps") or ""), re.I)
+                if m:
+                    season = int(m.group(1))
+                    a = int(m.group(2))
+                    b = int(m.group(3)) if m.group(3) else a
+                    eps = list(range(a, min(b, a + 500) + 1))
+                    kind = "tv"
+                else:
+                    season, eps, kind = 0, [0], "movie"
+                dirs: List[str] = []
+                claim_id = str(rec.get("claim_id") or "")
+                if claim_id:
+                    try:
+                        if cl is None:
+                            cl = self._v2_claim_ledger()
+                        row = cl.get_claim(claim_id) or {}
+                        media = row.get("verified_media") or {}
+                        if isinstance(media, str):
+                            media = json.loads(media or "{}")
+                        dirs = self._stock_verify_dirs(
+                            str((media or {}).get("path") or ""))
+                    except Exception:
+                        dirs = []
+                if rec.get("emby_path"):
+                    dirs += self._stock_verify_dirs(str(rec["emby_path"]))
+                _add(kind, tid, season, rec.get("title"), eps, dirs)
+        # ② ORGANIZED/VERIFY_WARN 认领（无展示记录也不漏）
+        try:
+            if cl is None:
+                cl = self._v2_claim_ledger()
+            for row in cl.list_active_claims():
+                if str(row.get("state") or "") not in \
+                        ("ORGANIZED", "VERIFY_WARN"):
+                    continue
+                org_at = float(row.get("organized_at") or 0)
+                if org_at and now - org_at < self.PENDING_STOCK_MIN_AGE:
+                    continue
+                result["checked"] += 1
+                kind = "movie" if str(row.get("media_type") or "") \
+                    in ("movie", "电影") else "tv"
+                media = row.get("verified_media") or {}
+                if isinstance(media, str):
+                    try:
+                        media = json.loads(media or "{}")
+                    except Exception:
+                        media = {}
+                _add(kind, row.get("tmdb_id"), row.get("season"),
+                     row.get("title") or "",
+                     [int(row.get("episode") or 0)],
+                     self._stock_verify_dirs(
+                         str((media or {}).get("path") or "")))
+        except Exception as err:
+            logger.debug(f"MpTtdLink 存量排查读认领忽略异常: {err}")
+        if not groups:
+            return result
+        state = self._load_data(self.PENDING_STOCK_STATE_KEY, {})
+        if not isinstance(state, dict):
+            state = {}
+        state = {k: v for k, v in state.items()
+                 if now - float(v or 0) < 7 * 86400}
+        for key, g in groups.items():
+            skey = "%s:%s:%s:%s:%s" % (
+                key[0], key[1], key[2], key[3],
+                ",".join(str(e) for e in sorted(g["eps"])))
+            if now - float(state.get(skey) or 0) < \
+                    self.PENDING_STOCK_COOLDOWN:
+                result["cooldown"] += 1
+                continue
+            paths = sorted(g["dirs"]) or [""]
+            ok = False
+            for path in paths:
+                ok = bool(self._schedule_local_emby_verify(
+                    kind=g["kind"], tmdb_id=g["tmdb_id"],
+                    season=g["season"], eps=sorted(g["eps"]),
+                    title=g["title"], target_path=path,
+                    source="stock", delays=(5, 60, 300),
+                    source_label="存量待确认排查",
+                    expected_stage="LOCAL")) or ok
+            if ok:
+                state[skey] = now
+                result["enqueued"] += 1
+                logger.info(
+                    "MpTtdLink 存量待确认排查排验真《%s》S%s %s "
+                    "目录=%s" % (g["title"], g["season"],
+                                 sorted(g["eps"]), paths))
+        self._save_data_safe(self.PENDING_STOCK_STATE_KEY, state)
+        return result
+
+    # ---------- 2.6.59 CD2 搬运后 Emby 精准刷新/验真/告警 ----------
+    # 背景（《家在澳门》2026-12-23 实证）：CD2 备份任务每日把本地
+    # 已整理实文件搬去 115 并删源（DeleteSourceAndRemoveEmptyFolder）。
+    # Emby 实时监控（LibraryMonitor）能感知本地删除、自动删旧条目，
+    # 但网盘挂载是 FUSE、无 inotify，新文件不进库，显示缺集；手动
+    # 目录精准刷新才恢复。115 实体删除转分享 STRM 同理：STRM 生成
+    # 有通知、旧实体路径无人通知 Deleted，留死条目（存量实查 342 条）。
+    # 本环治本：映射快照对账（本地消失 + 目标存在 = 搬运完成）→
+    # 目标目录 Created 精准刷新 + 旧文件 Deleted 清理 → 逐集验真
+    # （须查到目标前缀下的路径，STRM/旧本地路径不算搬运版进库）→
+    # 超时合并告警去重。与 EmbyRefreshPlus（MP 整理首刷）、2.6.58
+    # 本地整理验真、115 整理后刷新接力不重复：本环只处理搬运事件。
+    CD2_MOVE_STATE_KEY = "cd2_move_state"
+    CD2_MOVE_EXTS = MEDIA_EXTS + (".strm",)
+    CD2_MOVE_SNAPSHOT_MAX = 20000
+
+    @staticmethod
+    def _cd2_move_parse_mappings(raw: Any) -> List[Dict[str, str]]:
+        """解析映射配置：每条 本地源根|网盘目标根|Emby本地前缀|
+        Emby目标前缀，多条用分号/换行分隔；后两段可省（省 Emby
+        目标前缀时以网盘目标根为 Emby 路径、省本地前缀时不发
+        Deleted 清理）。非法条目跳过，全部非法返回空。"""
+        out: List[Dict[str, str]] = []
+        for chunk in re.split(r"[;；\n]+", str(raw or "")):
+            parts = [x.strip().rstrip("/") for x in chunk.split("|")]
+            parts = [x for x in parts if x]
+            if len(parts) < 2:
+                continue
+            if not all(x.startswith("/") and ".." not in x.split("/")
+                       for x in parts):
+                continue
+            local_root, dest_root = parts[0], parts[1]
+            emby_local = parts[2] if len(parts) > 2 else ""
+            emby_dest = parts[3] if len(parts) > 3 else dest_root
+            out.append({"local": local_root, "dest": dest_root,
+                        "emby_local": emby_local, "emby_dest": emby_dest})
+        return out
+
+    def _cd2_move_scan(self, root: str) -> Optional[Dict[str, int]]:
+        """扫本地源根媒体文件 {相对路径: 大小}；根不存在/不可读
+        返回 None（调用方保留旧快照，防挂载掉线误判全消失）。"""
+        if not os.path.isdir(root):
+            return None
+        found: Dict[str, int] = {}
+        try:
+            for dirpath, dirnames, filenames in os.walk(root):
+                dirnames[:] = [d for d in dirnames
+                               if not d.startswith(".")]
+                for fn in filenames:
+                    if fn.startswith(".") or not fn.lower().endswith(
+                            self.CD2_MOVE_EXTS):
+                        continue
+                    fp = os.path.join(dirpath, fn)
+                    try:
+                        size = os.path.getsize(fp)
+                    except OSError:
+                        continue
+                    rel = os.path.relpath(fp, root).replace(os.sep, "/")
+                    found[rel] = int(size)
+                    if len(found) > self.CD2_MOVE_SNAPSHOT_MAX:
+                        logger.warning(
+                            "MpTtdLink CD2搬运监测：本地源文件超过 "
+                            f"{self.CD2_MOVE_SNAPSHOT_MAX} 个（{root}），"
+                            "本轮跳过防误触发，请缩小映射范围")
+                        return None
+        except OSError as err:
+            logger.warning(f"MpTtdLink CD2搬运监测扫描失败 {root}: {err}")
+            return None
+        return found
+
+    @staticmethod
+    def _cd2_move_identity(rel: str) -> Dict[str, Any]:
+        """相对路径 → {tmdb_id, season, ep, title, kind}。
+        tmdb 取目录段 {tmdb=123}/{tmdb-123}；集号取文件名 SxxEyy；
+        无集号按电影处理。"""
+        segs = [x for x in str(rel or "").split("/") if x]
+        tmdb_id = 0
+        title = ""
+        for seg in segs[:-1]:
+            m = re.search(r"\{tmdb[=-](\d+)\}", seg)
+            if m:
+                tmdb_id = int(m.group(1))
+                title = re.sub(r"\s*\{tmdb[=-]\d+\}\s*$", "", seg)
+                title = re.sub(r"\s*\(\d{4}\)\s*$", "", title).strip()
+        fname = segs[-1] if segs else ""
+        m = re.search(r"\bS(\d{1,2})E(\d{1,4})\b", fname, re.I)
+        if m:
+            return {"tmdb_id": tmdb_id, "season": int(m.group(1)),
+                    "ep": int(m.group(2)), "title": title or fname,
+                    "kind": "tv"}
+        return {"tmdb_id": tmdb_id, "season": 0, "ep": 0,
+                "title": title or fname, "kind": "movie"}
+
+    @eventmanager.register(
+        getattr(EventType, "PluginAction", "plugin.action")
+        if EventType is not None else "plugin.action")
+    def _on_emby_refresh_ack(self, event: Any) -> None:
+        """EmbyRefreshPlus 精准刷新 ack：按 request_id 唤醒等待方。"""
+        try:
+            data = getattr(event, "event_data", None) or {}
+            if str(data.get("action") or "") != \
+                    "emby_refresh_paths_ack":
+                return
+            rid = str(data.get("request_id") or "")
+            lock = self.__dict__.setdefault(
+                "_erp_ack_lock", threading.Lock())
+            with lock:
+                pending = self.__dict__.setdefault("_erp_ack_pending", {})
+                slot = pending.get(rid)
+                if slot is not None:
+                    slot["result"] = data
+                    slot["event"].set()
+        except Exception as err:
+            logger.debug(f"MpTtdLink ERP ack 处理忽略异常: {err}")
+
+    def _emby_precise_notify(self, updates: List[Dict[str, str]],
+                             source: str = "") -> bool:
+        """统一精准通知 Emby（架构定版）：映射与验真在
+        MpTtdLink，通知走 EmbyRefreshPlus（PluginAction
+        emby_refresh_paths + ack 确认）；auto 模式 ERP 不可用/
+        未确认时直连 Media/Updated 兜底，erp 模式不兜底，
+        direct 模式旧直连。只通知指定路径，绝不全库扫。"""
+        if not updates:
+            return False
+        via = str(getattr(self, "_emby_refresh_via", "auto")
+                  or "auto").lower()
+        if via in ("auto", "erp"):
+            if self._emby_notify_via_erp(updates, source):
+                return True
+            if via == "erp":
+                logger.warning(
+                    "MpTtdLink 精准通知：EmbyRefreshPlus 未确认"
+                    f"（source={source}，{len(updates)} 条），"
+                    "erp 模式不直连兜底")
+                return False
+            logger.info(
+                "MpTtdLink 精准通知：EmbyRefreshPlus 未确认，"
+                f"直连兜底（source={source}，{len(updates)} 条）")
+        return self._emby_notify_direct(updates, source)
+
+    def _emby_notify_via_erp(self, updates: List[Dict[str, str]],
+                             source: str = "") -> bool:
+        """经 PluginAction 请 EmbyRefreshPlus 批量精准通知，
+        等 ack（最多 3 秒）确认。"""
+        if EventType is None or not hasattr(eventmanager, "send_event"):
+            return False
+        import uuid
+        rid = uuid.uuid4().hex
+        slot = {"event": threading.Event(), "result": None}
+        lock = self.__dict__.setdefault("_erp_ack_lock", threading.Lock())
+        with lock:
+            self.__dict__.setdefault("_erp_ack_pending", {})[rid] = slot
+        try:
+            eventmanager.send_event(EventType.PluginAction, {
+                "action": "emby_refresh_paths",
+                "request_id": rid,
+                "updates": [{"path": u.get("Path"),
+                             "update_type": u.get("UpdateType")
+                             or "Created"} for u in updates],
+                "source": source or "MpTtdLink",
+                "source_plugin": "MpTtdLink",
+            })
+            if not slot["event"].wait(3):
+                logger.debug(
+                    "MpTtdLink ERP 精准通知 ack 超时"
+                    f"（source={source}）")
+                return False
+            result = slot.get("result") or {}
+            ok = bool(result.get("ok"))
+            logger.info(
+                "MpTtdLink 精准通知经 EmbyRefreshPlus："
+                f"source={source} 提交={result.get('submitted')} "
+                f"结果={'成功' if ok else '失败'} "
+                f"{result.get('detail') or ''}")
+            return ok
+        except Exception as err:
+            logger.warning(f"MpTtdLink ERP 精准通知发送失败: {err}")
+            return False
+        finally:
+            with lock:
+                (self.__dict__.get("_erp_ack_pending") or {}).pop(
+                    rid, None)
+
+    def _emby_notify_direct(self, updates: List[Dict[str, str]],
+                            source: str = "") -> bool:
+        """直连 Emby 精准通知（兜底/旧模式）：Media/Updated
+        5 条分片（单批 >=10 条实际删除 Emby 500 实证），并按
+        命中媒体库位置刷新库条目强制重扫（监控未就绪挂载
+        Media/Updated 204 不处理实证）。"""
+        emby = self._ledger_emby_service()
+        if emby is None:
+            logger.info("MpTtdLink 精准通知：MP 未配置 Emby，跳过")
+            return False
+        host = getattr(emby, "_host", None)
+        apikey = getattr(emby, "_apikey", None)
+        if not host or not apikey:
+            return False
+        from app.utils.http import RequestUtils
+        all_ok = True
+        for i in range(0, len(updates), 5):
+            chunk = updates[i:i + 5]
+            try:
+                res = RequestUtils().post_res(
+                    f"{host}emby/Library/Media/Updated",
+                    params={"api_key": apikey},
+                    json={"Updates": chunk})
+                status = getattr(res, "status_code", None)
+            except Exception as err:
+                logger.warning(f"MpTtdLink 精准通知直连失败: {err}")
+                status = None
+            ok = status is not None and 200 <= int(status) < 300
+            all_ok = all_ok and ok
+            logger.info(
+                f"MpTtdLink 精准通知直连：source={source} "
+                f"提交 {len(chunk)} 条 HTTP {status}")
+        # 命中位置库条目刷新（只刷命中库，不全库扫）
+        refreshed = []
+        try:
+            paths = [u.get("Path") or "" for u in updates]
+            for folder in self._emby_refresh_115_folders(emby):
+                item_id = str(folder.get("ItemId") or "")
+                locs = [str(x or "").rstrip("/")
+                        for x in (folder.get("Locations") or [])]
+                if not item_id or not locs:
+                    continue
+                if not any(p == loc or p.startswith(loc + "/")
+                           for p in paths for loc in locs):
+                    continue
+                res = RequestUtils().post_res(
+                    f"{host}emby/Items/{item_id}/Refresh",
+                    params={"api_key": apikey, "Recursive": "true",
+                            "MetadataRefreshMode": "Default",
+                            "ImageRefreshMode": "Default",
+                            "ReplaceAllMetadata": "false",
+                            "ReplaceAllImages": "false"})
+                st = getattr(res, "status_code", None)
+                if st is not None and 200 <= int(st) < 300:
+                    refreshed.append(
+                        f"{folder.get('Name') or item_id}:HTTP{st}")
+            if refreshed:
+                logger.info(
+                    "MpTtdLink 精准通知直连：命中媒体库条目刷新 "
+                    + "、".join(refreshed))
+        except Exception as err:
+            logger.warning(f"MpTtdLink 精准通知直连库条目刷新失败: {err}")
+        return all_ok or bool(refreshed)
+
+    def _cd2_move_emby_updated(self, updates: List[Dict[str, str]]) -> bool:
+        """CD2 搬运精准通知：统一经 EmbyRefreshPlus（Created
+        目标目录 + Deleted 旧路径），auto 失败直连兜底。"""
+        if not updates:
+            return False
+        ok = self._emby_precise_notify(updates, source="CD2搬运监测")
+        logger.info(
+            f"MpTtdLink CD2搬运刷新：提交 {len(updates)} 条精准通知"
+            f"（Created {sum(1 for u in updates if u['UpdateType'] == 'Created')}、"
+            f"Deleted {sum(1 for u in updates if u['UpdateType'] == 'Deleted')}）"
+            f"结果={'成功' if ok else '失败'}")
+        return ok
+
+    def _cd2_move_force_cd2_dirs(self, mapping: Dict[str, str],
+                                 rel_dirs: List[str]) -> None:
+        """目标未可见时先让 CD2 强制刷新目录链（可选配置，失败
+        不阻塞）：Emby 目标前缀去掉首段挂载名后拼 CD2 挂载前缀。"""
+        if not getattr(self, "_cd2_base", "") or not getattr(
+                self, "_cd2_token", ""):
+            return
+        emby_dest = str(mapping.get("emby_dest") or "")
+        segs = [x for x in emby_dest.split("/") if x]
+        if len(segs) < 2:
+            return
+        prefix = str(getattr(self, "_cd2_mount_prefix", "/115open")
+                     or "/115open").rstrip("/")
+        base = prefix + "/" + "/".join(segs[1:])
+        dirs = []
+        for rel_dir in rel_dirs:
+            d = base + ("/" + rel_dir if rel_dir else "")
+            if d not in dirs:
+                dirs.append(d)
+        for d in dirs[:20]:
+            self._cd2_force_refresh_one(d)
+
+    def _cd2_move_loop(self) -> None:
+        """搬运监测循环（2.6.60）：CD2 API 轮询感知完成即触发
+        对账（默认 60 秒），定时快照对账兜底（默认 5 分钟）。
+        API 未配/无权限/失败时只走定时对账，不影响原功能。"""
+        stop = getattr(self, "_wb_stop", None)
+        if stop is None:
+            return
+        if stop.wait(30):
+            return
+        last_check = 0.0
+        last_api = 0.0
+        while not stop.is_set():
+            try:
+                if getattr(self, "_cd2_move_enabled", False):
+                    now = time.time()
+                    api_interval = \
+                        self._cd2_webhook_effective_poll_interval()
+                    if (getattr(self, "_cd2_move_api_enabled", True)
+                            and getattr(self, "_cd2_base", "")
+                            and getattr(self, "_cd2_token", "")
+                            and now - last_api >= api_interval):
+                        last_api = now
+                        if self._cd2_api_poll_trigger():
+                            self._cd2_move_check_once()
+                            last_check = time.time()
+                    interval = max(1, int(getattr(
+                        self, "_cd2_move_interval_minutes", 5)
+                        or 5)) * 60
+                    if time.time() - last_check >= interval:
+                        self._cd2_move_check_once()
+                        last_check = time.time()
+            except Exception as err:
+                logger.warning(f"MpTtdLink CD2搬运监测出错: {err}")
+            if stop.wait(5):
+                return
+
+    # ----- CD2 gRPC-Web 只读调用（手写 protobuf，零依赖）-----
+    # 官方 proto（clouddrive.proto）：BackupGetAll(Empty)->BackupList
+    # {backups=1: [BackupStatus{backup=1, status=2, statusMessage=3}]},
+    # Backup{sourcePath=1, destinations=2, isEnabled=6},
+    # BackupDestination{destinationPath=1, isEnabled=2,
+    # lastFinishTime=3(Timestamp{seconds=1})};
+    # GetUploadFileList{getAll=1}-> {totalCount=1, uploadFiles=2:
+    # [UploadFileInfo{destPath=2, status=5, operatorType=7
+    # (2=BackupFile), statusEnum=8 (5=Finish)}]}。
+    # 边界：备份 API 只给任务级状态+目标完成时间，不给逐文件
+    # 搬运清单；逐文件完成靠上传任务列表（保留时长由 CD2
+    # 决定）；webhook/PushMessage 需在 CD2 侧另配推送且插件
+    # 无公开接收端点，故用轮询触发 + 快照对账确认逐文件，
+    # 缺集只告警不自动补全。
+    CD2_API_STATE_KEY = "cd2_move_api_state"
+    CD2_BACKUP_STATUS = {0: "Idle", 1: "WalkingThrough", 2: "Error",
+                         3: "Disabled", 4: "Scanned", 5: "Finished",
+                         6: "Waiting"}
+
+    @staticmethod
+    def _pb_varint(data: bytes, i: int):
+        shift = 0
+        val = 0
+        while i < len(data):
+            b = data[i]
+            i += 1
+            val |= (b & 0x7F) << shift
+            if not b & 0x80:
+                break
+            shift += 7
+        return val, i
+
+    @classmethod
+    def _pb_fields(cls, data: bytes) -> Dict[int, List[Any]]:
+        """protobuf 通用解码 {field: [int|bytes]}，未知字段保留
+        原始值，截断数据停止解析（不抛错）。"""
+        out: Dict[int, List[Any]] = {}
+        i = 0
+        data = data or b""
+        while i < len(data):
+            try:
+                tag, i = cls._pb_varint(data, i)
+            except Exception:
+                break
+            field, wire = tag >> 3, tag & 7
+            if field <= 0:
+                break
+            if wire == 0:
+                v, i = cls._pb_varint(data, i)
+            elif wire == 2:
+                ln, i = cls._pb_varint(data, i)
+                v = data[i:i + ln]
+                i += ln
+            elif wire == 1:
+                v = data[i:i + 8]
+                i += 8
+            elif wire == 5:
+                v = data[i:i + 4]
+                i += 4
+            else:
+                break
+            out.setdefault(field, []).append(v)
+        return out
+
+    @staticmethod
+    def _pb_str(v: Any) -> str:
+        return v.decode("utf-8", "replace") if isinstance(v, bytes) else ""
+
+    def _cd2_grpc_call(self, method: str, payload: bytes = b""):
+        """CD2 gRPC-Web 只读调用：返回 (消息列表, 状态说明)；
+        失败返回 (None, 原因)。令牌只进请求头，不打日志。"""
+        base = str(getattr(self, "_cd2_base", "") or "").rstrip("/")
+        token = str(getattr(self, "_cd2_token", "") or "")
+        if not base or not token:
+            return None, "CD2 地址/令牌未配置"
+        frame = b"\x00" + len(payload).to_bytes(4, "big") + payload
+        try:
+            import urllib.parse
+            import urllib.request
+            req = urllib.request.Request(
+                base + "/clouddrive.CloudDriveFileSrv/" + method,
+                data=frame, method="POST",
+                headers={"Content-Type": "application/grpc-web+proto",
+                         "X-Grpc-Web": "1",
+                         "Authorization": "Bearer " + token})
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                body = resp.read()
+                header_status = resp.headers.get("grpc-status")
+        except Exception as err:
+            return None, f"调用失败: {err}"
+        msgs: List[bytes] = []
+        trailer = b""
+        i = 0
+        while i + 5 <= len(body):
+            flag = body[i]
+            ln = int.from_bytes(body[i + 1:i + 5], "big")
+            chunk = body[i + 5:i + 5 + ln]
+            if flag & 0x80:
+                trailer = chunk
+            else:
+                msgs.append(chunk)
+            i += 5 + ln
+        gstatus = header_status
+        gmsg = ""
+        for line in trailer.decode("utf-8", "replace").splitlines():
+            low = line.lower()
+            if low.startswith("grpc-status:"):
+                gstatus = line.split(":", 1)[1].strip()
+            elif low.startswith("grpc-message:"):
+                gmsg = urllib.parse.unquote(
+                    line.split(":", 1)[1].strip())
+        if gstatus not in (None, "0"):
+            return None, f"grpc-status={gstatus} {gmsg}".strip()
+        return msgs, "ok"
+
+    def _cd2_api_backups(self):
+        """BackupGetAll -> [{source, enabled, status, status_text,
+        message, dests:[{path, last_finish}]}]；失败返回
+        (None, 原因)。"""
+        msgs, status = self._cd2_grpc_call("BackupGetAll")
+        if msgs is None:
+            return None, status
+        out = []
+        for raw in (self._pb_fields(msgs[0] if msgs else b"")
+                    .get(1) or []):
+            bf = self._pb_fields(raw)
+            inner = self._pb_fields((bf.get(1) or [b""])[0])
+            dests = []
+            for draw in inner.get(2) or []:
+                df = self._pb_fields(draw)
+                last_finish = None
+                if df.get(3):
+                    tf = self._pb_fields(df[3][0])
+                    last_finish = (tf.get(1) or [None])[0]
+                dests.append({
+                    "path": self._pb_str((df.get(1) or [b""])[0]),
+                    "last_finish": last_finish})
+            code = (bf.get(2) or [None])[0]
+            out.append({
+                "source": self._pb_str((inner.get(1) or [b""])[0]),
+                "enabled": (inner.get(6) or [None])[0],
+                "status": code,
+                "status_text": self.CD2_BACKUP_STATUS.get(
+                    code, str(code)),
+                "message": self._pb_str((bf.get(3) or [b""])[0]),
+                "dests": dests})
+        return out, "ok"
+
+    def _cd2_api_uploads(self):
+        """GetUploadFileList(getAll) -> [{dest, status_text,
+        operator, status_enum}]；失败返回 (None, 原因)。"""
+        msgs, status = self._cd2_grpc_call(
+            "GetUploadFileList", b"\x08\x01")
+        if msgs is None:
+            return None, status
+        out = []
+        for raw in (self._pb_fields(msgs[0] if msgs else b"")
+                    .get(2) or []):
+            uf = self._pb_fields(raw)
+            out.append({
+                "dest": self._pb_str((uf.get(2) or [b""])[0]),
+                "status_text": self._pb_str((uf.get(5) or [b""])[0]),
+                "operator": (uf.get(7) or [None])[0],
+                "status_enum": (uf.get(8) or [None])[0]})
+        return out, "ok"
+
+    def _cd2_api_poll_trigger(self) -> bool:
+        """轮询 CD2 API 感知搬运完成：备份目标 lastFinishTime
+        推进 / 状态由 WalkingThrough|Waiting 转 Idle|Scanned|
+        Finished / 上传任务逐文件 Finish（BackupFile）任一
+        出现即返回 True 触发对账。首轮只建基线不触发；API
+        失败节流记日志返回 False（定时对账兜底）。"""
+        state = self._load_data(self.CD2_API_STATE_KEY, {})
+        if not isinstance(state, dict):
+            state = {}
+        baseline = not state.get("baseline_done")
+        finish = dict(state.get("finish") or {})
+        prev_status = dict(state.get("status") or {})
+        seen_uploads = list(state.get("seen_uploads") or [])
+        backups, status = self._cd2_api_backups()
+        if backups is None:
+            last_err = float(state.get("last_error_at") or 0)
+            if time.time() - last_err > 3600:
+                logger.warning(
+                    "MpTtdLink CD2 API 轮询失败（退回定时对账兜底，"
+                    "请查 CD2 地址/令牌权限 allow_get_backups）: "
+                    f"{status}")
+                state["last_error_at"] = time.time()
+                self._save_data_safe(self.CD2_API_STATE_KEY, state)
+            return False
+        reasons: List[str] = []
+        active = False
+        for b in backups:
+            src = b["source"]
+            code = b["status"]
+            if code in (1, 6):
+                active = True
+            if (not baseline and prev_status.get(src) in (1, 6)
+                    and code in (0, 4, 5)):
+                reasons.append(
+                    f"备份任务完成 {src} "
+                    f"{self.CD2_BACKUP_STATUS.get(prev_status.get(src))}"
+                    f"->{b['status_text']}")
+            prev_status[src] = code
+            for d in b["dests"]:
+                key = f"{src}|{d['path']}"
+                lf = d.get("last_finish")
+                if lf and time.time() - float(lf) < 1800:
+                    active = True
+                if baseline:
+                    if lf:
+                        finish[key] = lf
+                elif lf and float(lf) > float(finish.get(key) or 0):
+                    reasons.append(
+                        f"备份目标完成时间推进 {d['path']}")
+                    finish[key] = lf
+        uploads_count = None
+        if active or baseline:
+            uploads, ustatus = self._cd2_api_uploads()
+            if uploads is None:
+                logger.debug(
+                    f"MpTtdLink CD2 上传任务查询失败（不影响备份"
+                    f"状态触发）: {ustatus}")
+            else:
+                uploads_count = len(uploads)
+                seen_set = set(seen_uploads)
+                for u in uploads:
+                    if u["operator"] != 2 or u["status_enum"] != 5:
+                        continue
+                    if u["dest"] in seen_set:
+                        continue
+                    seen_set.add(u["dest"])
+                    seen_uploads.append(u["dest"])
+                    if not baseline:
+                        reasons.append(
+                            f"逐文件搬运完成 {u['dest']}")
+                seen_uploads = seen_uploads[-500:]
+        state.update({
+            "baseline_done": True, "finish": finish,
+            "status": prev_status, "seen_uploads": seen_uploads,
+            "last_poll_at": datetime.now(_CST_TZ).isoformat(
+                timespec="seconds")})
+        self._save_data_safe(self.CD2_API_STATE_KEY, state)
+        if baseline:
+            logger.info(
+                "MpTtdLink CD2 API 已连接：备份任务 "
+                f"{len(backups)} 个（"
+                + "、".join(
+                    f"{b['source']}={b['status_text']}"
+                    for b in backups[:5])
+                + f"），上传任务 {uploads_count} 条，"
+                "完成即触发对账、定时对账兜底")
+            return False
+        if reasons:
+            logger.info(
+                "MpTtdLink CD2 API 感知搬运完成，立即对账："
+                + "；".join(reasons[:5])
+                + (f" 等 {len(reasons)} 项" if len(reasons) > 5
+                   else ""))
+            return True
+        return False
+
+    def _cd2_api_probe(self) -> Dict[str, Any]:
+        """只读探查 CD2 API（手动对账接口附带）：备份任务状态/
+        完成时间/上传任务计数，不含令牌。"""
+        result: Dict[str, Any] = {
+            "configured": bool(getattr(self, "_cd2_base", "")
+                               and getattr(self, "_cd2_token", "")),
+            "api_enabled": bool(getattr(
+                self, "_cd2_move_api_enabled", True)),
+            "webhook": self._cd2_webhook_status()}
+        if not result["configured"]:
+            result["reason"] = "CD2 地址/令牌未配置，只走定时对账"
+            return result
+        backups, status = self._cd2_api_backups()
+        result["backups_status"] = status
+        if backups is not None:
+            result["backups"] = backups
+        uploads, ustatus = self._cd2_api_uploads()
+        result["uploads_status"] = ustatus
+        if uploads is not None:
+            result["uploads_total"] = len(uploads)
+            result["uploads_backup_finished"] = sum(
+                1 for u in uploads
+                if u["operator"] == 2 and u["status_enum"] == 5)
+        return result
+
+    def _cd2_move_wash_replacement(self, mapping, rel, current):
+        """2.6.69：消失文件是否被洗版新版替换（同目录同季集不同
+        文件名，本地当前快照或 115 目标目录任一存在新版即算）。
+        洗版成功删旧是正常流程，不判搬运失败、不告警。电影按
+        同目录同 TMDB 判定；无集号且无 TMDB 不猜。"""
+        ident = self._cd2_move_identity(rel)
+        rel_dir = "/".join(rel.split("/")[:-1])
+        def _same(other_rel):
+            if other_rel == rel:
+                return False
+            if "/".join(other_rel.split("/")[:-1]) != rel_dir:
+                return False
+            o = self._cd2_move_identity(other_rel)
+            if ident["ep"]:
+                return (o["season"] == ident["season"]
+                        and o["ep"] == ident["ep"])
+            return bool(ident["tmdb_id"]
+                        and o["tmdb_id"] == ident["tmdb_id"]
+                        and not o["ep"])
+        for cur_rel in current or {}:
+            if _same(cur_rel):
+                return cur_rel
+        dest_dir = os.path.join(mapping["dest"], rel_dir)
+        try:
+            for name in os.listdir(dest_dir):
+                other_rel = (rel_dir + "/" + name) if rel_dir else name
+                if _same(other_rel) and os.path.isfile(
+                        os.path.join(dest_dir, name)):
+                    return other_rel
+        except Exception:
+            pass
+        return ""
+
+    def _cd2_move_check_once(self, dry_run: bool = False) -> Dict[str, Any]:
+        """一轮对账：消失+目标存在→刷新/清理/排验真；目标未见→
+        等待重试（CD2 缓存滞后先强制刷新目录链）；首轮只建基线。"""
+        result: Dict[str, Any] = {"ok": True, "dry_run": bool(dry_run),
+                                  "moved": [], "waiting": [],
+                                  "baseline": [], "skipped": []}
+        mappings = self._cd2_move_parse_mappings(
+            getattr(self, "_cd2_move_mappings", ""))
+        if not mappings:
+            result["ok"] = False
+            result["reason"] = "未配置 CD2 搬运映射"
+            return result
+        lock = self.__dict__.setdefault("_cd2_move_lock", threading.Lock())
+        if not lock.acquire(blocking=False):
+            result["reason"] = "上一轮对账未结束，跳过"
+            return result
+        try:
+            state = self._load_data(self.CD2_MOVE_STATE_KEY, {})
+            if not isinstance(state, dict):
+                state = {}
+            snapshots = state.get("snapshots") or {}
+            waiting = state.get("waiting") or {}
+            alerts = list(state.get("alerts") or [])
+            now = time.time()
+            timeout_sec = max(3, int(getattr(
+                self, "_cd2_move_verify_timeout_minutes", 15) or 15)) * 60
+            max_per_round = max(10, int(getattr(
+                self, "_cd2_move_max_per_round", 500) or 500))
+            require_dest = bool(getattr(self, "_cd2_move_require_dest", True))
+            cleanup_old = bool(getattr(self, "_cd2_move_cleanup_old", True))
+            for idx, mapping in enumerate(mappings):
+                key = f"{mapping['local']}->{mapping['dest']}"
+                current = self._cd2_move_scan(mapping["local"])
+                if current is None:
+                    result["skipped"].append(
+                        {"mapping": key, "reason": "本地源根不可读，保留旧快照"})
+                    continue
+                old = snapshots.get(key)
+                if not isinstance(old, dict):
+                    if not dry_run:
+                        snapshots[key] = current
+                    result["baseline"].append(
+                        {"mapping": key, "files": len(current)})
+                    logger.info(
+                        "MpTtdLink CD2搬运监测：建立基线快照 "
+                        f"{key}（{len(current)} 个文件，首轮不触发刷新）")
+                    continue
+                disappeared = sorted(set(old) - set(current))
+                # 大面积消失守卫：超半数且超单轮上限，疑似挂载掉线，
+                # 不刷新不告警刷屏，保留快照等恢复后自然对账。
+                if (len(disappeared) > max_per_round
+                        and len(old) and len(disappeared) > len(old) // 2):
+                    result["skipped"].append(
+                        {"mapping": key,
+                         "reason": f"消失 {len(disappeared)}/{len(old)} "
+                                   "疑似挂载异常，保留快照"})
+                    logger.warning(
+                        "MpTtdLink CD2搬运监测：大面积消失守卫触发 "
+                        f"{key} 消失 {len(disappeared)}/{len(old)}，"
+                        "本轮不处理（疑似挂载掉线）")
+                    continue
+                batch = disappeared[:max_per_round]
+                remainder = disappeared[max_per_round:]
+                moved: List[str] = []
+                still_waiting: List[str] = []
+                for rel in batch:
+                    dest_file = os.path.join(mapping["dest"], rel)
+                    dest_ok = os.path.isfile(dest_file)
+                    if dest_ok or not require_dest:
+                        moved.append(rel)
+                        waiting.pop(f"{key}|{rel}", None)
+                        continue
+                    # 2.6.69：洗版删旧不误报——同集新版已在本地
+                    # 或目标目录，旧版消失是洗版替换，清除等待。
+                    replacement = self._cd2_move_wash_replacement(
+                        mapping, rel, current)
+                    if replacement:
+                        waiting.pop(f"{key}|{rel}", None)
+                        result["skipped"].append(
+                            {"mapping": key, "rel": rel,
+                             "reason": "洗版新版已替换旧版，不告警",
+                             "replacement": replacement})
+                        logger.info(
+                            "MpTtdLink CD2搬运监测：旧版已洗版替换"
+                            f"（{rel} -> {replacement}），不判搬运失败")
+                        continue
+                    wkey = f"{key}|{rel}"
+                    first = float(waiting.get(wkey) or now)
+                    waiting[wkey] = first
+                    if now - first > timeout_sec * 2:
+                        # 目标久未见：可能手动删除/搬运失败，告警一次
+                        # 后放弃等待（不无限重试、不刷屏）。
+                        waiting.pop(wkey, None)
+                        ident = self._cd2_move_identity(rel)
+                        self._cd2_move_alert_once(
+                            alerts, f"dest-missing:{wkey}",
+                            ident, [ident["ep"]] if ident["ep"] else [],
+                            "本地文件已消失但网盘目标久未见"
+                            "（可能手动删除或搬运失败）")
+                        result["skipped"].append(
+                            {"mapping": key, "rel": rel,
+                             "reason": "目标久未见，已告警并放弃等待"})
+                    else:
+                        still_waiting.append(rel)
+                if still_waiting:
+                    rel_dirs = sorted({
+                        "/".join(rel.split("/")[:-1])
+                        for rel in still_waiting})
+                    if not dry_run:
+                        self._cd2_move_force_cd2_dirs(mapping, rel_dirs)
+                    result["waiting"].extend(
+                        {"mapping": key, "rel": rel}
+                        for rel in still_waiting)
+                    logger.info(
+                        f"MpTtdLink CD2搬运监测：{len(still_waiting)} 个"
+                        "文件本地已消失、目标未见，等待下轮"
+                        f"（已通知 CD2 刷新目录链）{still_waiting[:5]}")
+                if moved:
+                    result["moved"].extend(
+                        {"mapping": key, "rel": rel} for rel in moved)
+                    if not dry_run:
+                        self._cd2_move_handle_moved(
+                            mapping, moved, cleanup_old)
+                if not dry_run:
+                    # 新快照 = 当前文件 + 未确认消失（等待/超批）；
+                    # 已确认搬运的移出快照，防重复触发。
+                    keep = {rel: old[rel]
+                            for rel in still_waiting + remainder
+                            if rel in old}
+                    keep.update(current)
+                    snapshots[key] = keep
+            if not dry_run:
+                state["snapshots"] = snapshots
+                state["waiting"] = waiting
+                state["alerts"] = alerts[-200:]
+                state["last_check_at"] = datetime.now(
+                    _CST_TZ).isoformat(timespec="seconds")
+                self._save_data_safe(self.CD2_MOVE_STATE_KEY, state)
+            return result
+        finally:
+            lock.release()
+
+    def _cd2_move_handle_moved(self, mapping: Dict[str, str],
+                               moved: List[str],
+                               cleanup_old: bool) -> None:
+        """已确认搬运：目标目录 Created + 旧文件 Deleted 精准通知，
+        按剧/电影分组排逐集验真。"""
+        updates: List[Dict[str, str]] = []
+        seen_dirs = set()
+        groups: Dict[Any, Dict[str, Any]] = {}
+        for rel in moved:
+            rel_dir = "/".join(rel.split("/")[:-1])
+            dest_dir = mapping["emby_dest"] + (
+                "/" + rel_dir if rel_dir else "")
+            if dest_dir not in seen_dirs:
+                seen_dirs.add(dest_dir)
+                updates.append({"Path": dest_dir,
+                                "UpdateType": "Created"})
+            if cleanup_old and mapping.get("emby_local"):
+                updates.append({
+                    "Path": mapping["emby_local"] + "/" + rel,
+                    "UpdateType": "Deleted"})
+            ident = self._cd2_move_identity(rel)
+            gkey = (ident["kind"], ident["tmdb_id"], ident["season"],
+                    mapping["emby_dest"])
+            group = groups.setdefault(gkey, {
+                "kind": ident["kind"], "tmdb_id": ident["tmdb_id"],
+                "season": ident["season"], "title": ident["title"],
+                "eps": set(), "emby_dest": mapping["emby_dest"],
+                "dirs": set()})
+            if ident["ep"]:
+                group["eps"].add(ident["ep"])
+            group["dirs"].add(dest_dir)
+        logger.info(
+            f"MpTtdLink CD2搬运完成确认 {len(moved)} 个文件"
+            f"（{mapping['local']} -> {mapping['dest']}），"
+            f"精准刷新 {len(seen_dirs)} 个目标目录"
+            + ("并清理旧本地路径" if cleanup_old
+               and mapping.get("emby_local") else ""))
+        self._cd2_move_emby_updated(updates)
+        for group in groups.values():
+            if group["tmdb_id"] or group.get("title"):
+                # 2.6.60：无 TMDB 也排验真（按标题+目标目录查
+                # Emby 路径，只认目标目录，超时告警不自动补全）。
+                self._schedule_cd2_move_verify(group)
+            else:
+                logger.info(
+                    "MpTtdLink CD2搬运验真跳过（路径无 TMDB 标识"
+                    "且无标题，无法安全验真，已精准刷新）："
+                    f"{sorted(group['dirs'])[:3]}")
+
+    def _schedule_cd2_move_verify(self, group: Dict[str, Any]) -> bool:
+        """排搬运后逐集验真：60 秒首查，缺集补刷，超时告警。"""
+        key = (group["kind"], int(group["tmdb_id"]),
+               int(group["season"]), group["emby_dest"],
+               "" if group["tmdb_id"] else str(group.get("title") or ""))
+        lock = self.__dict__.setdefault(
+            "_cd2_move_verify_lock", threading.Lock())
+        with lock:
+            pending = self.__dict__.setdefault(
+                "_cd2_move_verify_pending", {})
+            entry = pending.get(key)
+            if entry is None:
+                entry = dict(group)
+                entry["eps"] = set(group.get("eps") or [])
+                entry["dirs"] = set(group.get("dirs") or [])
+                entry["attempt"] = 0
+                entry["first_at"] = time.time()
+                entry["due"] = time.time() + 60
+                pending[key] = entry
+            else:
+                entry["eps"].update(group.get("eps") or [])
+                entry["dirs"].update(group.get("dirs") or [])
+            if self.__dict__.get("_cd2_move_verify_running"):
+                return True
+            self.__dict__["_cd2_move_verify_running"] = True
+        threading.Thread(target=self._cd2_move_verify_worker,
+                         name="mpttdlink-cd2-move-verify",
+                         daemon=True).start()
+        return True
+
+    def _cd2_move_verify_worker(self) -> None:
+        try:
+            while True:
+                time.sleep(5)
+                now = time.time()
+                due_entries = []
+                lock = self.__dict__.setdefault(
+                    "_cd2_move_verify_lock", threading.Lock())
+                with lock:
+                    pending = self.__dict__.get(
+                        "_cd2_move_verify_pending") or {}
+                    for key in list(pending):
+                        if float(pending[key].get("due") or 0) <= now:
+                            due_entries.append(pending.pop(key))
+                    if not pending and not due_entries:
+                        self.__dict__["_cd2_move_verify_running"] = False
+                        return
+                for entry in due_entries:
+                    try:
+                        self._cd2_move_verify_round(entry)
+                    except Exception as err:
+                        logger.warning(
+                            "MpTtdLink CD2搬运验真异常"
+                            f"《{entry.get('title')}》"
+                            f"tmdb={entry.get('tmdb_id')}: {err}")
+        except Exception as err:
+            logger.warning(f"MpTtdLink CD2搬运验真调度异常: {err}")
+            self.__dict__["_cd2_move_verify_running"] = False
+
+    def _cd2_move_emby_paths(self, entry: Dict[str, Any]):
+        """查 Emby 该剧/电影全部条目路径 {集号: [路径]}（多条目
+        并集，2.6.60 复用 _emby_paths_union）；无 TMDB 按标题+
+        目标目录查。查询失败返回 None（不判缺、不告警）。"""
+        if int(entry.get("tmdb_id") or 0) > 0:
+            return self._emby_paths_union(entry)
+        return self._emby_paths_by_dirs(
+            str(entry.get("title") or ""),
+            sorted(entry.get("dirs") or []),
+            entry.get("kind") or "tv")
+
+    def _cd2_move_verify_round(self, entry: Dict[str, Any]) -> None:
+        timeout_sec = max(3, int(getattr(
+            self, "_cd2_move_verify_timeout_minutes", 15) or 15)) * 60
+        want = sorted(entry.get("eps") or [0])
+        paths_map = self._cd2_move_emby_paths(entry)
+        dest_prefix = str(entry.get("emby_dest") or "").rstrip("/") + "/"
+        missing: List[int] = []
+        if paths_map is not None:
+            for ep in want:
+                paths = paths_map.get(ep) or []
+                if not any(p.startswith(dest_prefix) for p in paths):
+                    missing.append(ep)
+            verified = [ep for ep in want if ep not in missing]
+            if verified:
+                for ep in verified:
+                    path = next(
+                        (p for p in paths_map.get(ep) or []
+                         if p.startswith(dest_prefix)), "")
+                    if not int(entry.get("tmdb_id") or 0):
+                        continue
+                    self._claim_advance(
+                        kind=entry["kind"],
+                        tmdb_id=int(entry["tmdb_id"]),
+                        season=int(entry["season"]),
+                        eps=[ep] if ep else [0],
+                        action="verified", storage_stage="CD2_115",
+                        actor="cd2_move_verify",
+                        message="CD2 搬运后 Emby 验真（CD2_115）",
+                        title=str(entry.get("title") or ""),
+                        verified_media={"path": path})
+                logger.info(
+                    "MpTtdLink CD2搬运逐集验真"
+                    f"《{entry.get('title')}》S{entry['season']} "
+                    f"目标路径已进 Emby {verified}"
+                    + (f"，仍缺 {missing}" if missing else ""))
+                self._request_snapshot_refresh("CD2搬运验真")
+            if not missing:
+                return
+        elapsed = time.time() - float(entry.get("first_at") or time.time())
+        if elapsed < timeout_sec:
+            # 缺集补精准刷新（只刷目标目录，不刷整库），下一档复查
+            if missing:
+                updates = [{"Path": d, "UpdateType": "Created"}
+                           for d in sorted(entry.get("dirs") or [])]
+                if updates:
+                    self._cd2_move_emby_updated(updates)
+                    logger.info(
+                        "MpTtdLink CD2搬运验真缺集补刷"
+                        f"《{entry.get('title')}》S{entry['season']} "
+                        f"缺 {missing}，精准刷新 {sorted(entry.get('dirs') or [])}")
+            entry = dict(entry)
+            entry["eps"] = set(missing) if missing else set(want)
+            entry["attempt"] = int(entry.get("attempt") or 0) + 1
+            delays = (180, 300, 600)
+            delay = delays[min(entry["attempt"] - 1, len(delays) - 1)]
+            entry["due"] = min(
+                time.time() + delay,
+                float(entry["first_at"]) + timeout_sec)
+            lock = self.__dict__.setdefault(
+                "_cd2_move_verify_lock", threading.Lock())
+            with lock:
+                pending = self.__dict__.setdefault(
+                    "_cd2_move_verify_pending", {})
+                key = (entry["kind"], int(entry["tmdb_id"]),
+                       int(entry["season"]), entry["emby_dest"],
+                       "" if entry["tmdb_id"]
+                       else str(entry.get("title") or ""))
+                cur = pending.get(key)
+                if cur is not None:
+                    cur["eps"].update(entry["eps"])
+                    cur["dirs"].update(entry.get("dirs") or [])
+                else:
+                    pending[key] = entry
+            return
+        if missing:
+            state = self._load_data(self.CD2_MOVE_STATE_KEY, {})
+            alerts = list((state or {}).get("alerts") or []) \
+                if isinstance(state, dict) else []
+            ident = {"title": entry.get("title"),
+                     "season": entry.get("season"),
+                     "tmdb_id": entry.get("tmdb_id"),
+                     "kind": entry.get("kind")}
+            sent = self._cd2_move_alert_once(
+                alerts,
+                f"verify-timeout:{entry['tmdb_id']}:"
+                f"{entry.get('title') or ''}:{entry['season']}:"
+                f"{','.join(str(e) for e in missing)}",
+                ident, missing,
+                "CD2 搬运后精准刷新与逐集验真超时，"
+                "目标路径仍未进 Emby（可能有 STRM/旧版本在库，"
+                "但搬运实文件未入库）")
+            if isinstance(state, dict):
+                state["alerts"] = alerts[-200:]
+                self._save_data_safe(self.CD2_MOVE_STATE_KEY, state)
+            logger.warning(
+                "MpTtdLink CD2搬运验真超时"
+                f"《{entry.get('title')}》S{entry['season']} 缺 {missing}"
+                f"（告警{'已发' if sent else '去重未发'}）")
+        else:
+            logger.warning(
+                "MpTtdLink CD2搬运验真查询持续失败"
+                f"《{entry.get('title')}》tmdb={entry.get('tmdb_id')}，"
+                "不判缺集（等对账/快照验真）")
+
+    def _cd2_move_alert_once(self, alerts: List[str], dedup_key: str,
+                             ident: Dict[str, Any], missing: List[int],
+                             reason: str) -> bool:
+        """搬运告警去重：同键同日只发一次；开关关只记日志。"""
+        day = datetime.now(_CST_TZ).strftime("%Y-%m-%d")
+        full_key = f"{dedup_key}:{day}"
+        title = str(ident.get("title") or "未知")
+        season = int(ident.get("season") or 0)
+        eps_txt = ("电影" if ident.get("kind") == "movie" or not missing
+                   else f"S{season:02d} " + "、".join(
+                       f"E{ep}" for ep in missing))
+        logger.warning(
+            f"MpTtdLink CD2搬运告警《{title}》{eps_txt}：{reason}")
+        if full_key in alerts:
+            return False
+        alerts.append(full_key)
+        if not getattr(self, "_cd2_move_alert", True):
+            return False
+        now_txt = datetime.now(_CST_TZ).strftime("%Y-%m-%d %H:%M:%S")
+        return bool(self._notify(
+            f"⚠️ 《{title}》\nCD2搬运后未进 Emby",
+            f"📡 来源：CD2搬运监测\n🕐 时间：{now_txt}\n"
+            f"📺 季集：{eps_txt}\n{reason}，请查 Emby 扫描/挂载。",
+            category="failure"))
+
+    def api_cd2_move_check(self, payload: Dict[str, Any] = None) -> Dict[str, Any]:
+        """手动跑一轮 CD2 搬运对账；payload.dry_run=true 只报告
+        不刷新不写快照（模拟/排查用）。"""
+        p = payload if isinstance(payload, dict) else {}
+        dry_run = bool(p.get("dry_run"))
+        if not getattr(self, "_cd2_move_enabled", False) and not dry_run:
+            return self._api_resp(
+                False, "CD2搬运后刷新未开启（配置页开启并填映射）", None)
+        try:
+            result = self._cd2_move_check_once(dry_run=dry_run)
+        except Exception as err:
+            logger.warning(f"MpTtdLink CD2搬运手动对账失败: {err}")
+            return self._api_resp(False, f"对账失败: {err}", None)
+        if p.get("api_probe"):
+            result["cd2_api"] = self._cd2_api_probe()
+        return self._api_resp(
+            bool(result.get("ok")),
+            "dry-run 完成（未刷新未写快照）" if dry_run else "对账完成",
+            result)
+
+    # ----- 2.6.62 CD2 Webhook 主通道 -----
+    # CD2 file_system_watcher 事件（create/modify/delete/rename）
+    # POST 到 /api/v1/plugin/MpTtdLink/cd2_webhook。端点匿名
+    # 注册（allow_anonymous），鉴权在插件内：独立 secret 经
+    # Authorization: Bearer 或 X-CD2-Webhook-Secret 头传递，
+    # hmac.compare_digest 恒定时间比较；CD2 模板无签名机制，
+    # 防重放靠 event_time 窗口 + 事件指纹 TTL 去重。事件按
+    # cd2_move_mappings 目录映射匹配，防抖合并后统一经
+    # EmbyRefreshPlus 精准刷新 + 逐集验真（复用搬运链路）；
+    # delete 发 Deleted 清死路径。API 轮询降频 + 快照对账
+    # 兜底保留，webhook 漏事件由对账补。
+    CD2_WEBHOOK_STATE_KEY = "cd2_webhook_state"
+    CD2_WEBHOOK_TEMP_EXTS = (".tmp", ".part", ".crdownload",
+                             ".cd2tmp", ".downloading")
+
+    def _cd2_webhook_effective_poll_interval(self) -> int:
+        """CD2 API 轮询有效间隔：webhook 主通道开启后降频到
+        cd2_webhook_poll_interval_seconds（默认 300 秒），
+        未开启保持原配置（默认 60 秒）。"""
+        base = max(15, int(getattr(
+            self, "_cd2_move_api_interval_seconds", 60) or 60))
+        if getattr(self, "_cd2_webhook_enabled", False):
+            return max(base, int(getattr(
+                self, "_cd2_webhook_poll_interval_seconds", 300)
+                or 300))
+        return base
+
+    @staticmethod
+    def _cd2_webhook_parse_path_map(raw: Any) -> List[Tuple[str, str]]:
+        """解析路径前缀翻译：CD2前缀|映射前缀，多条分号/换行
+        分隔；非法条目跳过，全部非法返回空。"""
+        out: List[Tuple[str, str]] = []
+        for chunk in re.split(r"[;；\n]+", str(raw or "")):
+            parts = [x.strip().rstrip("/") for x in chunk.split("|")]
+            parts = [x for x in parts if x]
+            if len(parts) != 2:
+                continue
+            if not all(x.startswith("/") and ".." not in x.split("/")
+                       for x in parts):
+                continue
+            out.append((parts[0], parts[1]))
+        return out
+
+    def _cd2_webhook_roots(self, mapping: Dict[str, str]):
+        """一条映射的事件路径根候选 [(根, side)]，side=dest/
+        local。含 MP/Emby 视图路径与 CD2 内部路径推导：
+        网盘侧 CD2 根 = cd2_mount_prefix + Emby目标前缀去首段
+        （如 /115open/01-影视-115网盘）；本地侧 CD2 根 =
+        / + 本地源根目录名（如 /影视中心（已整理））。"""
+        roots: List[Tuple[str, str]] = []
+        dest = str(mapping.get("dest") or "").rstrip("/")
+        emby_dest = str(mapping.get("emby_dest") or "").rstrip("/")
+        local = str(mapping.get("local") or "").rstrip("/")
+        emby_local = str(mapping.get("emby_local") or "").rstrip("/")
+        for root in (dest, emby_dest):
+            if root and (root, "dest") not in roots:
+                roots.append((root, "dest"))
+        segs = [x for x in emby_dest.split("/") if x]
+        if len(segs) >= 2:
+            prefix = str(getattr(self, "_cd2_mount_prefix",
+                                 "/115open") or "/115open").rstrip("/")
+            cd2_dest = prefix + "/" + "/".join(segs[1:])
+            if (cd2_dest, "dest") not in roots:
+                roots.append((cd2_dest, "dest"))
+        if local:
+            roots.append((local, "local"))
+            base = local.rsplit("/", 1)[-1]
+            if base and ("/" + base, "local") not in roots:
+                roots.append(("/" + base, "local"))
+        return roots
+
+    def _cd2_webhook_translate(self, path: Any,
+                               mappings: List[Dict[str, str]]):
+        """事件路径 → (mapping, side, rel)；不匹配返回 None。
+        先按 cd2_webhook_path_map 前缀翻译，再与各映射根候选
+        做最长前缀匹配（rel 为相对映射根的路径）。"""
+        p = str(path or "").strip().replace("\\", "/")
+        if not p.startswith("/") or ".." in p.split("/"):
+            return None
+        p = p.rstrip("/") or "/"
+        for src, dst in self._cd2_webhook_parse_path_map(
+                getattr(self, "_cd2_webhook_path_map", "")):
+            if p == src or p.startswith(src + "/"):
+                p = dst + p[len(src):]
+                break
+        best = None
+        for mapping in mappings:
+            for root, side in self._cd2_webhook_roots(mapping):
+                if p == root:
+                    rel = ""
+                elif p.startswith(root + "/"):
+                    rel = p[len(root) + 1:]
+                else:
+                    continue
+                if best is None or len(root) > best[0]:
+                    best = (len(root), mapping, side, rel)
+        if best is None:
+            return None
+        return best[1], best[2], best[3]
+
+    def _cd2_webhook_group(self, groups, mapping, rel, dest_dir):
+        ident = self._cd2_move_identity(rel)
+        gkey = (ident["kind"], ident["tmdb_id"], ident["season"],
+                mapping["emby_dest"])
+        group = groups.setdefault(gkey, {
+            "kind": ident["kind"], "tmdb_id": ident["tmdb_id"],
+            "season": ident["season"], "title": ident["title"],
+            "eps": set(), "emby_dest": mapping["emby_dest"],
+            "dirs": set()})
+        if ident["ep"]:
+            group["eps"].add(ident["ep"])
+        group["dirs"].add(dest_dir)
+        return group
+
+    def _cd2_webhook_event_plan(self, event: Dict[str, Any],
+                                mappings: List[Dict[str, str]]):
+        """单事件 → {updates, groups, snapshot_remove, note}。
+        create/modify 目标侧 → Created+验真；delete 目标侧 →
+        Deleted 清死路径；delete 本地侧 → 目标存在按搬运完成
+        （Created+Deleted+验真），目标未见只清旧本地路径
+        （目标 create 事件随后到）；rename = 源 delete +
+        目标 create；本地 create/modify 交整理链路，忽略。"""
+        plan: Dict[str, Any] = {"updates": [], "groups": {},
+                                "snapshot_remove": [], "note": ""}
+        action = str(event.get("action") or "").strip().lower()
+        if action == "rename":
+            src_ev = dict(event, action="delete")
+            dst_ev = dict(event, action="create",
+                          source_file=event.get("destination_file"))
+            for sub in (src_ev, dst_ev):
+                sub_plan = self._cd2_webhook_event_plan(sub, mappings)
+                plan["updates"].extend(sub_plan["updates"])
+                plan["snapshot_remove"].extend(
+                    sub_plan["snapshot_remove"])
+                for gkey, group in sub_plan["groups"].items():
+                    cur = plan["groups"].get(gkey)
+                    if cur is None:
+                        plan["groups"][gkey] = group
+                    else:
+                        cur["eps"].update(group["eps"])
+                        cur["dirs"].update(group["dirs"])
+            plan["note"] = "rename"
+            return plan
+        if action not in ("create", "modify", "delete"):
+            plan["note"] = f"未知 action {action or '空'}，忽略"
+            return plan
+        src = str(event.get("source_file") or "")
+        base = src.rstrip("/").rsplit("/", 1)[-1]
+        if base.startswith(".") or base.lower().endswith(
+                self.CD2_WEBHOOK_TEMP_EXTS):
+            plan["note"] = "隐藏/临时文件，忽略"
+            return plan
+        is_dir = event.get("is_dir")
+        is_dir = is_dir is True or str(is_dir).lower() in (
+            "true", "1", "yes")
+        if not is_dir and not base.lower().endswith(
+                self.CD2_MOVE_EXTS):
+            plan["note"] = "非媒体文件，忽略"
+            return plan
+        hit = self._cd2_webhook_translate(src, mappings)
+        if hit is None:
+            plan["note"] = "不匹配任何 CD2 搬运映射，忽略"
+            return plan
+        mapping, side, rel = hit
+        if not rel:
+            plan["note"] = "映射根目录本身，忽略"
+            return plan
+        cleanup_old = bool(getattr(
+            self, "_cd2_move_cleanup_old", True))
+        rel_dir = "/".join(rel.split("/")[:-1]) if not is_dir else rel
+        dest_dir = mapping["emby_dest"] + (
+            "/" + rel_dir if rel_dir else "")
+        if side == "dest":
+            if action in ("create", "modify"):
+                plan["updates"].append(
+                    {"Path": dest_dir, "UpdateType": "Created"})
+                if not is_dir:
+                    self._cd2_webhook_group(
+                        plan["groups"], mapping, rel, dest_dir)
+                    plan["snapshot_remove"].append((mapping, rel))
+                plan["note"] = "目标侧新增，精准刷新+验真"
+            else:
+                plan["updates"].append({
+                    "Path": mapping["emby_dest"] + "/" + rel,
+                    "UpdateType": "Deleted"})
+                plan["note"] = "目标侧删除，Deleted 清死路径"
+            return plan
+        # 本地侧
+        if action in ("create", "modify"):
+            plan["note"] = "本地侧新增交整理链路，忽略"
+            return plan
+        # 本地 delete
+        plan["snapshot_remove"].append((mapping, rel))
+        dest_file = os.path.join(mapping["dest"], rel)
+        require_dest = bool(getattr(
+            self, "_cd2_move_require_dest", True))
+        moved = (not is_dir) and (
+            os.path.isfile(dest_file) or not require_dest)
+        if moved:
+            plan["updates"].append(
+                {"Path": dest_dir, "UpdateType": "Created"})
+            self._cd2_webhook_group(
+                plan["groups"], mapping, rel, dest_dir)
+            plan["note"] = "本地删源且目标存在，按搬运完成处理"
+        else:
+            plan["note"] = "本地删除，清理旧本地路径"
+        if cleanup_old and mapping.get("emby_local"):
+            plan["updates"].append({
+                "Path": mapping["emby_local"] + "/" + rel,
+                "UpdateType": "Deleted"})
+        return plan
+
+    @staticmethod
+    def _cd2_webhook_parse_time(value: Any) -> Optional[float]:
+        """event_time 解析：epoch 秒/毫秒、RFC3339、
+        'YYYY-MM-DD HH:MM:SS'（本地时区）；失败返回 None。"""
+        if value is None or value == "":
+            return None
+        try:
+            num = float(value)
+            if num > 1e12:
+                num /= 1000.0
+            return num if num > 0 else None
+        except (TypeError, ValueError):
+            pass
+        text = str(value).strip()
+        try:
+            dt = datetime.fromisoformat(
+                text.replace("Z", "+00:00"))
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=_CST_TZ)
+            return dt.timestamp()
+        except ValueError:
+            return None
+
+    def _cd2_webhook_auth_ok(self, headers: Dict[str, Any]) -> bool:
+        secret = str(getattr(self, "_cd2_webhook_secret", "")
+                     or "")
+        if not secret:
+            return False
+        import hmac
+        candidates = []
+        auth = str(headers.get("authorization") or "").strip()
+        if auth.lower().startswith("bearer "):
+            candidates.append(auth[7:].strip())
+        for key in ("x-cd2-webhook-secret", "x-webhook-secret"):
+            val = str(headers.get(key) or "").strip()
+            if val:
+                candidates.append(val)
+        return any(hmac.compare_digest(
+            cand.encode("utf-8"), secret.encode("utf-8"))
+            for cand in candidates)
+
+    def _cd2_webhook_stats(self, **inc) -> Dict[str, Any]:
+        state = self._load_data(self.CD2_WEBHOOK_STATE_KEY, {})
+        if not isinstance(state, dict):
+            state = {}
+        for key, val in inc.items():
+            if key == "last_event_at":
+                state[key] = val
+            else:
+                state[key] = int(state.get(key) or 0) + int(val)
+        self._save_data_safe(self.CD2_WEBHOOK_STATE_KEY, state)
+        return state
+
+    def _cd2_webhook_handle(self, payload: Any,
+                            headers: Dict[str, Any],
+                            now: Optional[float] = None):
+        """webhook 同步核心（端点与测试共用）：返回
+        (HTTP状态码, 响应dict)。鉴权→防重放→指纹去重→
+        事件计划→防抖缓冲，刷新在防抖到期后统一发。"""
+        now = float(now if now is not None else time.time())
+        headers = {str(k).lower(): v
+                   for k, v in (headers or {}).items()}
+        if not getattr(self, "_cd2_webhook_enabled", False):
+            return 403, {"ok": False,
+                         "message": "CD2 Webhook 未开启"}
+        if not str(getattr(self, "_cd2_webhook_secret", "")
+                   or ""):
+            logger.warning(
+                "MpTtdLink CD2 Webhook 已开启但未配置 secret，"
+                "拒绝全部事件（fail-closed）")
+            return 503, {"ok": False,
+                         "message": "CD2 Webhook secret 未配置"}
+        if not self._cd2_webhook_auth_ok(headers):
+            self._cd2_webhook_stats(rejected=1)
+            logger.warning(
+                "MpTtdLink CD2 Webhook 鉴权失败，拒绝事件"
+                "（请核 CD2 侧请求头 secret 与插件配置一致）")
+            return 401, {"ok": False, "message": "鉴权失败"}
+        if not isinstance(payload, dict):
+            return 400, {"ok": False, "message": "请求体须为 JSON 对象"}
+        window = int(getattr(
+            self, "_cd2_webhook_replay_window_seconds", 600) or 0)
+        event_ts = self._cd2_webhook_parse_time(
+            payload.get("event_time"))
+        if event_ts is None:
+            event_ts = self._cd2_webhook_parse_time(
+                payload.get("send_time"))
+        if window > 0 and event_ts is not None and abs(
+                now - event_ts) > window:
+            self._cd2_webhook_stats(rejected=1)
+            logger.warning(
+                "MpTtdLink CD2 Webhook 事件时间超出防重放窗口"
+                f"（偏差 {int(now - event_ts)} 秒，窗口 {window} 秒），"
+                "拒绝")
+            return 400, {"ok": False,
+                         "message": "事件时间超出防重放窗口"}
+        data = payload.get("data")
+        if isinstance(data, dict):
+            data = [data]
+        if not isinstance(data, list) or not data:
+            return 400, {"ok": False, "message": "data 事件数组为空"}
+        mappings = self._cd2_move_parse_mappings(
+            getattr(self, "_cd2_move_mappings", ""))
+        if not mappings:
+            return 503, {"ok": False,
+                         "message": "未配置 CD2 搬运映射"}
+        ttl = int(getattr(
+            self, "_cd2_webhook_dedup_ttl_seconds", 600) or 600)
+        lock = self.__dict__.setdefault(
+            "_cd2_webhook_lock", threading.Lock())
+        accepted = deduped = ignored = 0
+        with lock:
+            seen = self.__dict__.setdefault(
+                "_cd2_webhook_seen", {})
+            for fp in [k for k, ts in seen.items()
+                       if now - ts > ttl]:
+                seen.pop(fp, None)
+            buffer = self.__dict__.setdefault(
+                "_cd2_webhook_buffer", [])
+            for event in data:
+                if not isinstance(event, dict):
+                    ignored += 1
+                    continue
+                fp = hashlib.sha1("|".join([
+                    str(event.get("action") or ""),
+                    str(event.get("source_file") or ""),
+                    str(event.get("destination_file") or ""),
+                    str(payload.get("event_time") or ""),
+                ]).encode("utf-8")).hexdigest()
+                if fp in seen:
+                    deduped += 1
+                    continue
+                seen[fp] = now
+                plan = self._cd2_webhook_event_plan(event, mappings)
+                if not plan["updates"] and not plan["groups"]:
+                    ignored += 1
+                    logger.debug(
+                        "MpTtdLink CD2 Webhook 事件忽略："
+                        f"{event.get('action')} "
+                        f"{event.get('source_file')}（{plan['note']}）")
+                    continue
+                accepted += 1
+                buffer.append(plan)
+            if buffer and not self.__dict__.get(
+                    "_cd2_webhook_first_at"):
+                self.__dict__["_cd2_webhook_first_at"] = now
+        self._cd2_webhook_stats(
+            received=len(data), accepted=accepted,
+            deduped=deduped, ignored=ignored,
+            last_event_at=datetime.fromtimestamp(
+                now, _CST_TZ).isoformat(timespec="seconds"))
+        if accepted:
+            logger.info(
+                f"MpTtdLink CD2 Webhook 收到 {len(data)} 个事件："
+                f"接受 {accepted}、去重 {deduped}、忽略 {ignored}，"
+                "防抖合并后精准刷新")
+            self._cd2_webhook_schedule_flush(now)
+        return 200, {"ok": True, "received": len(data),
+                     "accepted": accepted, "deduped": deduped,
+                     "ignored": ignored}
+
+    def _cd2_webhook_schedule_flush(self, now: float) -> None:
+        debounce = int(getattr(
+            self, "_cd2_webhook_debounce_seconds", 10) or 0)
+        max_wait = int(getattr(
+            self, "_cd2_webhook_max_wait_seconds", 60) or 60)
+        first_at = float(self.__dict__.get(
+            "_cd2_webhook_first_at") or now)
+        delay = max(0.0, min(float(debounce),
+                             first_at + max_wait - now))
+        old = self.__dict__.get("_cd2_webhook_timer")
+        if old is not None:
+            old.cancel()
+        timer = threading.Timer(delay, self._cd2_webhook_flush)
+        timer.daemon = True
+        self.__dict__["_cd2_webhook_timer"] = timer
+        timer.start()
+
+    def _cd2_webhook_flush(self) -> Dict[str, Any]:
+        """防抖到期统一发：合并 updates 去重（同路径 Created
+        优先于 Deleted 除外——删除清死路径须保留，两者同路径
+        只留最后动作）、分组验真、快照同步移除已确认文件
+        （防对账重复处理）。"""
+        lock = self.__dict__.setdefault(
+            "_cd2_webhook_lock", threading.Lock())
+        with lock:
+            buffer = self.__dict__.pop("_cd2_webhook_buffer", [])
+            self.__dict__["_cd2_webhook_first_at"] = 0
+            timer = self.__dict__.pop("_cd2_webhook_timer", None)
+            if timer is not None:
+                timer.cancel()
+        result = {"plans": len(buffer), "updates": 0, "groups": 0}
+        if not buffer:
+            return result
+        merged: Dict[str, str] = {}
+        groups: Dict[Any, Dict[str, Any]] = {}
+        snapshot_remove = []
+        for plan in buffer:
+            for upd in plan["updates"]:
+                merged[upd["Path"]] = upd["UpdateType"]
+            for gkey, group in plan["groups"].items():
+                cur = groups.get(gkey)
+                if cur is None:
+                    groups[gkey] = group
+                else:
+                    cur["eps"].update(group["eps"])
+                    cur["dirs"].update(group["dirs"])
+            snapshot_remove.extend(plan["snapshot_remove"])
+        updates = [{"Path": path, "UpdateType": utype}
+                   for path, utype in merged.items()]
+        result["updates"] = len(updates)
+        result["groups"] = len(groups)
+        if updates:
+            ok = self._emby_precise_notify(
+                updates, source="CD2 Webhook")
+            logger.info(
+                f"MpTtdLink CD2 Webhook 防抖合并 {len(buffer)} 个"
+                f"事件计划，精准通知 {len(updates)} 条"
+                f"（Created {sum(1 for u in updates if u['UpdateType'] == 'Created')}、"
+                f"Deleted {sum(1 for u in updates if u['UpdateType'] == 'Deleted')}）"
+                f"结果={'成功' if ok else '失败'}")
+        for group in groups.values():
+            if group["tmdb_id"] or group.get("title"):
+                self._schedule_cd2_move_verify(group)
+        if snapshot_remove:
+            self._cd2_webhook_snapshot_sync(snapshot_remove)
+        self._cd2_webhook_stats(flushed=len(buffer))
+        return result
+
+    def _cd2_webhook_snapshot_sync(self, removals) -> None:
+        """webhook 已确认搬运/删除的文件从对账快照移除，
+        防 5 分钟对账重复刷新；拿不到锁跳过（对账兜底）。"""
+        lock = self.__dict__.setdefault(
+            "_cd2_move_lock", threading.Lock())
+        if not lock.acquire(blocking=False):
+            return
+        try:
+            state = self._load_data(self.CD2_MOVE_STATE_KEY, {})
+            if not isinstance(state, dict):
+                return
+            snapshots = state.get("snapshots") or {}
+            changed = False
+            for mapping, rel in removals:
+                key = f"{mapping['local']}->{mapping['dest']}"
+                snap = snapshots.get(key)
+                if isinstance(snap, dict) and rel in snap:
+                    snap.pop(rel, None)
+                    changed = True
+            if changed:
+                state["snapshots"] = snapshots
+                self._save_data_safe(self.CD2_MOVE_STATE_KEY, state)
+        finally:
+            lock.release()
+
+    def _cd2_webhook_status(self) -> Dict[str, Any]:
+        state = self._load_data(self.CD2_WEBHOOK_STATE_KEY, {})
+        if not isinstance(state, dict):
+            state = {}
+        return {
+            "enabled": bool(getattr(
+                self, "_cd2_webhook_enabled", False)),
+            "secret_set": bool(str(getattr(
+                self, "_cd2_webhook_secret", "") or "")),
+            "debounce_seconds": int(getattr(
+                self, "_cd2_webhook_debounce_seconds", 10) or 0),
+            "effective_poll_interval_seconds":
+                self._cd2_webhook_effective_poll_interval(),
+            "last_event_at": state.get("last_event_at"),
+            "received": int(state.get("received") or 0),
+            "accepted": int(state.get("accepted") or 0),
+            "deduped": int(state.get("deduped") or 0),
+            "rejected": int(state.get("rejected") or 0),
+            "flushed": int(state.get("flushed") or 0),
+        }
+
+    async def api_cd2_webhook(self, request: Request) -> Any:
+        """POST /cd2_webhook：CD2 file_system_watcher 事件
+        接收端点（匿名注册 + 独立 secret 鉴权，见
+        _cd2_webhook_handle）。"""
+        try:
+            payload = await request.json()
+        except Exception:
+            payload = None
+        headers = {}
+        try:
+            headers = dict(request.headers)
+        except Exception:
+            headers = {}
+        status, body = self._cd2_webhook_handle(payload, headers)
+        try:
+            from fastapi.responses import JSONResponse
+            return JSONResponse(status_code=status, content=body)
+        except Exception:
+            return body
 
     def api_emby_refresh_115(self, payload: Dict[str, Any] = None) -> Dict[str, Any]:
         self._prio_begin("emby_verify")
@@ -34827,18 +37639,22 @@ class MpTtdLink(_PluginBase):
                 and switches.get(category,
                                  self.NOTIFY_DEFAULTS[category]) is False:
             return False
-        # 2.5.52 哥哥定：首行标题图标后加空格（🎬 《八佰》、
-        # ⏬ 《片名》、🔄 《片名》），只有首行标题加，正文与
-        # 第二行动作不加。中央兜底扫全部调用方。
+        # 2.6.66 哥哥定：单片通知标题单行化（图标 片名 (年份)
+        # 动作，参考 Quark TTD 标题样式只借样式），标题下空
+        # 一行正文（下方 text 前导空行既有口径）；日报/汇总类
+        # 非单片不强套。2.5.52/2.6.65 图标后空格与剧名年份间
+        # 空格兜底保留，扫全部调用方。
         if title:
+            title = _notify_single_line_title(title)
             _tlines = str(title).split("\n")
-            _first = _tlines[0]
-            for _icon in ("🎬", "⏬", "🔄", "🔁", "⚠️", "⚠"):
-                if _first.startswith(_icon):
-                    if len(_first) > len(_icon) \
-                            and not _first[len(_icon)].isspace():
-                        _tlines[0] = _icon + " " + _first[len(_icon):]
-                    break
+            for _i, _ln in enumerate(_tlines):
+                for _icon in ("🎬", "⏬", "🔄", "🔁", "⚠️", "⚠"):
+                    if _ln.startswith(_icon):
+                        if len(_ln) > len(_icon) \
+                                and not _ln[len(_icon)].isspace():
+                            _ln = _icon + " " + _ln[len(_icon):]
+                        break
+                _tlines[_i] = re.sub(r"》(\(\d{4}\))", r"》 \1", _ln)
             title = "\n".join(_tlines)
         # 2.5.22 标题只出现一次（哥哥实测测试通知标题重复两行）：宿主
         # post_message 已把 title 作为标题行渲染，正文首行若与 title

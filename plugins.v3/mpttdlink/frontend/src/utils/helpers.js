@@ -185,7 +185,7 @@ function parseEpsIntoMap(epsStr, epsBySeason) {
 function isOrgPackMergeable(it) {
   if (!it || it.is_failed) return false;
   const st = String(it.status ?? "").trim();
-  return ["已入库", "最新入库", "已洗版", "洗版入库", "已整理"].includes(st);
+  return ["已入库", "最新入库", "已洗版", "洗版入库", "已整理", "已整理·待确认"].includes(st);
 }
 function groupPackRecords(items) {
   // 2.6.28 收官⑦：归一化 source_cat/sub 后再分组，防同源异写双胞胎；
@@ -260,6 +260,12 @@ function groupPackRecords(items) {
       const inheritEps = (!origEps || origEps === "—" || origEps === "整包") && latestOrg.eps ? latestOrg.eps : it.eps;
       const orgSt = String(latestOrg.status || "已入库").trim();
       const isWashFinal = ["已洗版", "洗版入库"].includes(orgSt);
+      // 2.6.58：本地整理无 Emby 验真证据不冒充已入库
+      const pendingLocal = orgSt === "已整理·待确认" ||
+        (["已整理", "已入库", "最新入库"].includes(orgSt) &&
+         inferStageFromRec(latestOrg) === "LOCAL" &&
+         !latestOrg.emby_at && !latestOrg.emby_path &&
+         !latestOrg.emby_preexisting && !it.emby_at && !it.emby_preexisting);
       afterCorrelate.push({
         ...it,
         eps: inheritEps,
@@ -270,8 +276,9 @@ function groupPackRecords(items) {
         torrent_name: it.torrent_name || latestOrg.torrent_name || "",
         storage_stage: latestOrg.storage_stage || it.storage_stage || "",
         emby_at: it.emby_at || latestOrg.emby_at || "",
+        emby_path: it.emby_path || latestOrg.emby_path || "",
         emby_preexisting: Boolean(it.emby_preexisting || latestOrg.emby_preexisting),
-        status: isWashFinal ? "已洗版" : "已入库",
+        status: isWashFinal ? "已洗版" : (pendingLocal ? "已整理·待确认" : "已入库"),
         organize_at: String(latestOrg.organize_at || latestOrg.at_raw || latestOrg.at || ""),
         reason: isWashFinal ? String(latestOrg.reason || it.reason || "") : String(latestOrg.reason || "")
       });
@@ -433,6 +440,10 @@ function groupPackRecords(items) {
     }
     if (!base.emby_preexisting && g.items.some((it) => it.emby_preexisting)) {
       base.emby_preexisting = true;
+    }
+    if (!base.emby_path) {
+      const withPath = g.items.find((it) => String(it.emby_path || "").trim());
+      if (withPath) base.emby_path = withPath.emby_path;
     }
     // 保留最新的整理时间与最早的转存时间
     const tk = `${String(base.title ?? "").trim()}||${String(base.source ?? "")}`;
@@ -745,7 +756,13 @@ function normStatusText(statusText, rec = null) {
   // 4) 已入库 / 已洗版统一附加 5 阶段存储位置后缀（·本地 / ·115 / ·STRM / STRM 冲突）
   const stg = inferStageFromRec(rec);
   const stgSuffix = stg === "STRM_CONFLICT" ? "·双源" : stg === "SHARE_STRM" ? "·STRM" : stg === "CD2_115" ? "·115" : stg === "LOCAL" ? "·本地" : "";
+  if (s === "已整理·待确认") return "已整理·待确认";
   if (s === "已整理" && rec && !rec.emby_at && !rec.emby_preexisting) return "待 Emby 验真";
+  // 2.6.58 防御：LOCAL 已入库/最新入库无验真证据不冒充已入库（存量同效）
+  if ((s === "已入库" || s === "最新入库") && stg === "LOCAL" && rec &&
+      !rec.emby_at && !rec.emby_path && !rec.emby_preexisting) {
+    return "已整理·待确认";
+  }
   if (s === "洗版入库" || s === "已洗版") return "已洗版" + stgSuffix;
   // 2.6.26（终稿）：原「最新入库」统一合并为已入库·STRM/115/本地。
   if (s === "已整理" || s === "已入库" || s === "最新入库") return "已入库" + stgSuffix;
@@ -765,7 +782,7 @@ function statusBadgeStyle(statusText, isFailed = false) {
   if (["下载失败", "整理失败", "分享失败", "整理异常"].includes(st)) {
     return ["var(--mpt-red)", true];
   }
-  if (st === "待 Emby 验真" || st === "入库告警" || st === "整理超时") {
+  if (st === "待 Emby 验真" || st === "入库告警" || st === "整理超时" || st === "已整理·待确认") {
     return ["var(--mpt-gold)", st === "入库告警" || st === "整理超时"];
   }
   if (isFailed || ["失败", "异常", "错误"].some((k) => st.includes(k))) return ["var(--mpt-red)", true];

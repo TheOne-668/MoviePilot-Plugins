@@ -460,6 +460,46 @@ class ClaimLedger:
                 released.append(cid)
         return released
 
+    def upgrade_origin(self, claim_id: str, *, origin_channel: str,
+                       trigger_type: str = "", trigger_detail: str = "",
+                       origin_detail: str = "", actor: str = "gateway",
+                       now: Optional[float] = None) -> bool:
+        """2.6.68：claim 渠道证据后到时升级（只升 unknown/空，
+        已锁定 mp_search/mp_rss 等不改写），记事件留痕。"""
+        if origin_channel not in ("mp_search", "mp_rss"):
+            return False
+        ts = float(now) if now else __import__("time").time()
+        with self._db.transaction() as tx:
+            row = tx.fetchone(
+                "SELECT * FROM mpttd_v2_claims WHERE claim_id = :cid",
+                {"cid": claim_id})
+            if not row:
+                return False
+            snap = _loads(row.get("version_snapshot_json"), {})
+            if str(snap.get("origin_channel") or "") not in ("", "unknown"):
+                return False
+            snap["origin_channel"] = origin_channel
+            if trigger_type:
+                snap["trigger_type"] = trigger_type
+            if trigger_detail:
+                snap["trigger_detail"] = trigger_detail
+            if origin_detail and not snap.get("origin_detail"):
+                snap["origin_detail"] = origin_detail
+            tx.execute(
+                """
+                UPDATE mpttd_v2_claims
+                SET version_snapshot_json = :snap, updated_at = :now
+                WHERE claim_id = :cid
+                """,
+                {"snap": _dumps(snap), "now": ts, "cid": claim_id},
+            )
+            self._append_event(
+                tx, claim_id, row.get("sid"), "origin_upgrade",
+                row.get("state"), row.get("state"), actor,
+                f"渠道证据后到升级 unknown→{origin_channel}",
+                {"trigger_detail": trigger_detail}, now=ts)
+        return True
+
     def get_claim(self, claim_id: str) -> Optional[Dict[str, Any]]:
         with self._db.transaction() as tx:
             row = tx.fetchone("SELECT * FROM mpttd_v2_claims WHERE claim_id = :cid", {"cid": claim_id})
