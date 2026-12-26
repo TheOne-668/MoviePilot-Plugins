@@ -958,40 +958,110 @@ def _notify_origin_display(origin: Any) -> str:
     return "TTD搜索" if o == "主动订阅" else o
 
 
-def _swap_source_time_lines(lines):
-    """2026-12-22 哥哥定：整合通知模板「来源」行与「时间」行
-    对调位置，其余行序不变。各类通知（下载/转存/入库/洗版/
-    实体化/新增订阅/整理失败/停滞告警）共用：发送前把第一条
-    📡 来源行与第一条 🕐 时间行互换位置；多来源（多资源新增
-    订阅）只换第一条来源，其余来源行位置不变；任一行缺失
-    原样返回。"""
-    rows = list(lines or [])
-    ti = next((i for i, x in enumerate(rows)
-               if str(x).startswith(("🕐 时间：", "🕐 下载："))), None)
-    si = next((i for i, x in enumerate(rows)
-               if str(x).startswith("📡 来源：")), None)
-    if ti is None or si is None or ti == si:
+def _reorder_notify_lines(lines):
+    """2.6.80 哥哥定通知字段顺序：季集→质量→大小→洗版→评分→
+    类型→小组→分类→时间→TMDB→来源→积分→折叠（名称/剧情），
+    下载/入库/网盘（转存）同口径；小组、分类放类型下方；站点行
+    删除（来源里已有站点）；正文中间不留空行（标题下首空行
+    保留），积分紧跟来源下一行。发布/促销/Hit&Run/标签/描述
+    等附属字段排在洗版与评分之间，不抢核心顺序。中央兜底扫
+    全部出口，模板漏改也统一；多资源（📦 资源N）通知保持分组
+    结构，只删站点、去中间空行并把来源/积分移到 TMDB 下方，
+    不跨资源打散字段。幂等。"""
+    rows = [str(x) for x in (lines or [])
+            if not str(x).startswith("🌐 站点：")]
+    if any(x.startswith("📦 资源") for x in rows):
+        lead = [""] if rows and not rows[0].strip() else []
+        rows = [x for x in rows if x.strip()]
+        sources = [x for x in rows if x.startswith("📡 来源：")]
+        points = [x for x in rows if x.startswith("🪙 积分：")]
+        tail = sources + points
+        if not tail:
+            return lead + rows
+        rest = [x for x in rows
+                if not x.startswith(("📡 来源：", "🪙 积分："))]
+        ti = next((i for i, x in enumerate(rest)
+                   if x.startswith("🎬 TMDB：")), None)
+        if ti is not None:
+            return lead + rest[:ti + 1] + tail + rest[ti + 1:]
+        fi = next((i for i, x in enumerate(rest)
+                   if x.startswith(("**>📝 ", "📝 这是", "点「",
+                                    "⚠️ 未补上"))), None)
+        if fi is not None:
+            return lead + rest[:fi] + tail + rest[fi:]
+        return lead + rest + tail
+    # 非单片通知（日报/汇总等无季集/质量/类型核心字段）不强套，
+    # 只删站点行，避免打散列表结构。
+    if not any(x.startswith(("📺 季集：", "🌟 质量：", "📚 类型："))
+               for x in rows):
+        # 整理失败类：时间→来源顺序仍统一（来源在时间后）。
+        sources = [x for x in rows if x.startswith("📡 来源：")]
+        if sources and any(x.startswith(("🕐 时间：", "🕐 下载："))
+                           for x in rows):
+            lead = [""] if rows and not rows[0].strip() else []
+            points = [x for x in rows if x.startswith("🪙 积分：")]
+            tail = sources + points
+            rest = [x for x in rows if x.strip()
+                    and not x.startswith(("📡 来源：", "🪙 积分："))]
+            fi = next((i for i, x in enumerate(rest)
+                       if x.startswith(("**>📝 ", "📝 这是", "点「"))),
+                      None)
+            if fi is not None:
+                return lead + rest[:fi] + tail + rest[fi:]
+            return lead + rest + tail
         return rows
-    rows[ti], rows[si] = rows[si], rows[ti]
-    return rows
+    _ranks = (
+        ("📺 季集：", 10), ("📂 文件：", 15),
+        ("🌟 质量：", 20), ("💾 大小", 30),
+        ("🔄 洗版：", 40), ("👥 做种：", 45),
+        ("🗓️ 发布：", 46), ("⏳ 免费剩余：", 47),
+        ("🎁 促销：", 48), ("♻️ Hit&Run：", 49),
+        ("🏷️ 标签：", 50), ("🧾 描述：", 51),
+        ("🔀 双来源：", 52), ("💡 决策：", 53),
+        ("⭐ 评分：", 60),
+        ("📚 类型：", 70), ("👥 小组：", 80),
+        ("📁 分类：", 90),
+        ("🕐 时间：", 100), ("🕐 下载：", 100),
+        ("🎬 TMDB：", 110), ("📡 来源：", 120),
+        ("🪙 积分：", 121),
+        ("**>📝 名称：", 130), ("📝 名称：", 130),
+        ("**>📝 剧情：", 131), ("📝 剧情：", 131),
+        ("📌 说明：", 135), ("📝 这是", 140),
+        ("点「", 141), ("⚠️ 未补上", 142),
+    )
+
+    def _rank(x):
+        for prefix, rank in _ranks:
+            if x.startswith(prefix):
+                return rank
+        if re.match(r"^第 \d+ 集：", x):
+            return 41
+        return 16
+
+    lead_blank = bool(rows and not rows[0].strip())
+    body = [x for x in rows if x.strip()]
+    body = [x for _, x in sorted(enumerate(body),
+                                  key=lambda t: (_rank(t[1]), t[0]))]
+    return ([""] if lead_blank else []) + body
+
+
+def _move_source_below_tmdb_lines(lines):
+    """兼容旧调用名：2.6.79 起统一走 _reorder_notify_lines
+    （季集→质量→大小→洗版→评分→类型→小组→分类→时间→TMDB→
+    来源→折叠，删站点行）。"""
+    return _reorder_notify_lines(lines)
+
+
+def _swap_source_time_lines(lines):
+    """兼容旧调用名：2.6.79 起统一字段顺序（见
+    _reorder_notify_lines），不再只做来源/时间对调。"""
+    return _reorder_notify_lines(lines)
 
 
 def _ensure_source_before_time_lines(lines):
-    """2.6.52 哥哥定：全部整合通知统一「来源在前、时间在后」。
-    中央兜底（_notify 发送前）：仅当第一条 🕐 时间行排在第一条
-    📡 来源行之前时才互换位置；已对调（来源在前）原样返回，
-    绝不二次翻转。覆盖未走 _swap_source_time_lines 的漏网通知
-    （分享扫描冲突/转存待入库超时/一键洗版完成等）与下载通知
-    同形态核对；多来源只换第一条，其余行序不变。"""
-    rows = list(lines or [])
-    ti = next((i for i, x in enumerate(rows)
-               if str(x).startswith(("🕐 时间：", "🕐 下载："))), None)
-    si = next((i for i, x in enumerate(rows)
-               if str(x).startswith("📡 来源：")), None)
-    if ti is None or si is None or si < ti:
-        return rows
-    rows[ti], rows[si] = rows[si], rows[ti]
-    return rows
+    """兼容旧调用名：中央 _notify 兜底，2.6.79 起统一字段顺序
+    （见 _reorder_notify_lines），覆盖未走模板重排的漏网通知。"""
+    return _reorder_notify_lines(lines)
 
 
 def _notify_name_zwsp(text):
@@ -1003,10 +1073,13 @@ def _notify_name_zwsp(text):
     视觉与搜索不受影响。中央兜底扫全部整合通知类型。"""
     out = []
     for ln in str(text or "").split("\n"):
-        if ln.startswith("📝 名称："):
+        _fold = ln.startswith("**>📝 名称：") and ln.endswith("||")
+        if ln.startswith("📝 名称：") or _fold:
             head, _, rest = ln.partition("：")
+            if _fold:
+                rest = rest[:-2]
             rest = rest.replace("\u200b", "").replace(".", ".\u200b")
-            ln = head + "：" + rest
+            ln = head + "：" + rest + ("||" if _fold else "")
         out.append(ln)
     return "\n".join(out)
 
@@ -1379,11 +1452,11 @@ class MpTtdLink(_PluginBase):
     # v1.3.5：描述缩到一句话。MP 列表卡片描述只显示两行（CSS 截断），
     # 上一轮缩短后仍被截掉后半段；现在只留最核心的一句，32 字，两行内
     # 一定能完整显示，不留会被截掉的后半段。
-    plugin_desc = "与 ttd-toolbox（MP-TTD联动工具箱）成对：联动 MP 与 TTD 订阅，自动建订阅、补搜缺集、回写已入库。"
+    plugin_desc = "联动 MoviePilot 与 TgtoDrive 订阅，自动补搜缺集、选片洗版并回写入库状态。与 ttd-toolbox 成对使用。"
     # 插件图标
     plugin_icon = "mpttdlink.png"
     # 插件版本
-    plugin_version = "2.6.69"
+    plugin_version = "2.6.80"
     # 插件作者
     plugin_author = "TheOne-668"
     # 作者主页
@@ -2547,6 +2620,67 @@ class MpTtdLink(_PluginBase):
                     if r is not keep:
                         r["stage_hidden_default"] = True
                         hidden += 1
+        # 2.6.70 同 claim 生命周期多行去重（展示层，事实层不动）：
+        # 洗版复用同一 claim，旧版「已入库」+ 新版「已洗版」、分享
+        # STRM「已删除」+ 下载「已洗版」等同集多行曾默认双显
+        # （2026-12-24 可见重复 5 组）。同 claim、同标题、集数重叠
+        # （整包覆盖单集）、状态全在生命周期集内时只留一行：
+        # 整包宽优先，其次已洗版/洗版入库 > 已入库/最新入库 >
+        # 已删除，再比时间与字段完整度；其余标 stage_hidden_default
+        # （查看全部/筛选仍可见）。含下载中/失败等非生命周期状态
+        # 的组不碰，防误藏进行中记录。
+        _life_rank = {"已洗版": 3, "洗版入库": 3,
+                      "已入库": 2, "最新入库": 2, "已删除": 1}
+        def _ep_set(r):
+            eps = str(r.get("eps") or "")
+            if "电影" in eps:
+                return {0}
+            out = set()
+            for m in re.finditer(r"E(\d{1,4})(?:\s*-\s*E?(\d{1,4}))?",
+                                 eps, re.I):
+                a = int(m.group(1))
+                b = int(m.group(2) or a)
+                if 0 <= b - a <= 1000:
+                    out.update(range(a, b + 1))
+            return out
+        def _status(r):
+            return str(r.get("final_status") or r.get("status")
+                       or "").strip()
+        for rows in groups.values():
+            vis = [r for r in rows if not r.get("stage_hidden_default")]
+            if len(vis) < 2:
+                continue
+            if len({str(r.get("title") or "").strip()
+                    for r in vis}) != 1:
+                continue
+            if any(_status(r) not in _life_rank for r in vis):
+                continue
+            ep_sets = [_ep_set(r) for r in vis]
+            if any(not e for e in ep_sets):
+                continue
+            merged = set(ep_sets[0])
+            rest = ep_sets[1:]
+            progressed = True
+            while rest and progressed:
+                progressed = False
+                for e in list(rest):
+                    if merged & e:
+                        merged |= e
+                        rest.remove(e)
+                        progressed = True
+            if rest:
+                continue
+            def _keep_key(r):
+                return (len(_ep_set(r)), _life_rank[_status(r)],
+                        str(r.get("real_at") or r.get("at_raw") or ""),
+                        bool(str(r.get("quality") or "").strip())
+                        + bool(str(r.get("resolution") or "").strip())
+                        + bool(str(r.get("size") or "").strip()))
+            keep = max(vis, key=_keep_key)
+            for r in vis:
+                if r is not keep:
+                    r["stage_hidden_default"] = True
+                    hidden += 1
         return hidden
 
     def _apply_claim_source_lock(self, transfers, downloads) -> int:
@@ -2609,6 +2743,86 @@ class MpTtdLink(_PluginBase):
                    if info.get("episode") else "",
         }
         return self._claim_for_record(rec)
+
+    @staticmethod
+    def _claim_points(claim: Any) -> Optional[int]:
+        """claim 实扣/预留积分（2.6.74 沧元图实证）：免费认领
+        points_actual=0 必须如实显示 0 分，不得因候选关联不到
+        显示未知；无 claim 或字段缺失返回 None 不编造。"""
+        if not isinstance(claim, dict):
+            return None
+        for key in ("points_actual", "points_reserved", "points"):
+            val = claim.get(key)
+            if val is not None:
+                try:
+                    return max(0, int(val))
+                except (TypeError, ValueError):
+                    return None
+        if "免费" in str(claim.get("decision_reason") or ""):
+            return 0
+        return None
+
+    @staticmethod
+    def _quality_not_better(new_text: Any, old_text: Any,
+                            new_size: Any = None,
+                            old_size: Any = None) -> bool:
+        """新版是否不优于旧版（2.6.74）：按选片维度比质量文本；
+        同规格仅 HQ 标记差异且大小差 <=1% 视为同编码换容器
+        （沧元图 E109：旧 HQ mkv 与新 mp4 流参数一致、大小差
+        0.01%），不判降级也不判更优。任一质量解析不出返回
+        False（不凭未知拦截）。"""
+        nd = MpTtdLink._parse_title_quality(new_text)
+        od = MpTtdLink._parse_title_quality(old_text)
+        if not nd.get("rank") or not od.get("rank"):
+            return False
+        if "HQ" in str(new_text or ""):
+            nd["high_bitrate"] = True
+        if "HQ" in str(old_text or ""):
+            od["high_bitrate"] = True
+        ns = MpTtdLink._parse_size(new_size) if new_size else 0
+        os_ = MpTtdLink._parse_size(old_size) if old_size else 0
+        nd["size_bytes"] = ns or None
+        od["size_bytes"] = os_ or None
+        nd["ep_count"] = 1
+        od["ep_count"] = 1
+        cmp_ = MpTtdLink._sel_cmp(MpTtdLink._sel_key(nd),
+                                  MpTtdLink._sel_key(od))
+        if cmp_ > 0:
+            # 仅大小维微差（<=1%）不算真更优：同编码换容器。
+            nk, ok = MpTtdLink._sel_key(nd), MpTtdLink._sel_key(od)
+            if nk[:4] == ok[:4] and ns and os_ \
+                    and abs(ns - os_) <= max(1024 * 1024, os_ // 100):
+                return True
+            return False
+        return True
+
+    @staticmethod
+    def _integrated_path_exists(path: Any) -> Optional[bool]:
+        """旧版文件是否仍在（2.6.74 重复副本 vs 真替换区分）：
+        Emby 路径映射到 MP 容器挂载后 stat；映射不到返回 None
+        不猜。旧文件仍在 + 新版不更优 = 同集重复副本，不是
+        洗版替换，不发疑似降级通知。"""
+        pth = str(path or "").replace("\\", "/")
+        if not pth or pth.lower().endswith(".strm"):
+            return None
+        cands = [pth]
+        if pth.startswith("/media/"):
+            rest = pth[len("/media/"):]
+            cands = ["/downloads/影视中心（已整理）/" + rest,
+                     "/downloads/" + rest]
+        elif pth.startswith("/media-115-CD2/"):
+            cands = [pth]
+        elif pth.startswith(("/downloads/", "/CloudNAS/")):
+            cands = [pth]
+        else:
+            return None
+        for c in cands:
+            try:
+                if os.path.isfile(c):
+                    return True
+            except OSError:
+                continue
+        return False
 
     # ---- WashStore 切流（退役 plugindata 整块 JSON） ----
     _CANDIDATE_MODES = {"wash": "wash_plans", "gapfill": "gapfill_plans"}
@@ -5800,7 +6014,11 @@ class MpTtdLink(_PluginBase):
             results.append({"tmdb_id": tmdb_id, "season": season,
                             "episode": episode, "title": title, "year": year,
                             "state": "unknown", "reason": "pending",
-                            "in_emby": None, "transferred": None, "source": None})
+                            "in_emby": None, "transferred": None, "source": None,
+                            "candidate_quality": str(raw.get("candidate_quality") or ""),
+                            "candidate_size": raw.get("candidate_size"),
+                            "existing_quality": "", "existing_size": None,
+                            "existing_path": "", "not_better": None})
         if not results:
             return {"success": False, "message": "无有效待查集"}
         ledger_enabled = bool(getattr(self, "_ledger_enabled", True))
@@ -5857,6 +6075,20 @@ class MpTtdLink(_PluginBase):
                     r["in_emby"] = bool(row.get("in_emby"))
                     r["transferred"] = bool(row.get("transferred"))
                     r["source"] = row.get("source") or None
+                    # 2.6.74：已有版规格随查缺返回，供 Re0 免费
+                    # 认领守卫比「不优于已有版则跳过」。
+                    _eq = str(row.get("quality") or "").strip()
+                    _er = row.get("resolution_rank") or row.get("resolution")
+                    _eq_text = " ".join(x for x in (
+                        _eq, ("%sp" % _er) if str(_er or "").isdigit()
+                        else str(_er or ""),
+                        "HQ" if row.get("high_bitrate") else "") if x)
+                    if not _eq_text and row.get("file_path"):
+                        _eq_text = MpTtdLink._integrated_title_quality(
+                            str(row["file_path"]).rsplit("/", 1)[-1])
+                    r["existing_quality"] = _eq_text
+                    r["existing_size"] = row.get("size")
+                    r["existing_path"] = str(row.get("file_path") or "")
                 if has is True:
                     r["state"] = "have"
                     r["reason"] = reason or "ledger_have"
@@ -5897,6 +6129,35 @@ class MpTtdLink(_PluginBase):
                     else:
                         r["state"] = "unknown"
                         r["reason"] = "live_failed"
+        # 2.6.74：账本行无规格时用整合通知台账版本快照补已有
+        # 质量/大小/路径；候选质量已提供时逐集判 not_better。
+        try:
+            _integ_items = (self._integrated_ledger_load()
+                            .get("items") or {})
+        except Exception:
+            _integ_items = {}
+        for r in results:
+            if r["state"] != "have":
+                continue
+            if not r.get("existing_quality"):
+                _kind = "movie" if r["season"] == 0 else "tv"
+                _prev = _integ_items.get(self._integrated_key(
+                    _kind, r["tmdb_id"], "", r["season"], r["episode"]))
+                if isinstance(_prev, dict):
+                    r["existing_quality"] = str(_prev.get("quality") or "")
+                    if not r.get("existing_size"):
+                        r["existing_size"] = _prev.get("size")
+                    if not r.get("existing_path"):
+                        r["existing_path"] = str(_prev.get("path") or "")
+            if r.get("candidate_quality") and r.get("existing_quality"):
+                r["not_better"] = self._quality_not_better(
+                    r["candidate_quality"], r["existing_quality"],
+                    r.get("candidate_size"), r.get("existing_size"))
+            r.pop("candidate_quality", None)
+            r.pop("candidate_size", None)
+        for r in results:
+            r.pop("candidate_quality", None)
+            r.pop("candidate_size", None)
         counts = {"have": 0, "missing": 0, "unknown": 0}
         for r in results:
             counts[r["state"]] = counts.get(r["state"], 0) + 1
@@ -5959,42 +6220,49 @@ class MpTtdLink(_PluginBase):
         samples = [
             ("⏬ 《凡人修仙传》(2020)\n开始下载【测试】",
              "\n".join(_swap_source_time_lines([
-                 "🕐 时间：%s" % now,
                  "📺 季集：S01 E206",
-                 "🌐 站点：观众",
-                 "👥 小组：ADWeb",
                  "🌟 质量：WEB-DL HDR 2160p AAC",
                  "💾 大小（单集）：1.41GB",
-                 "📁 分类：07-国漫",
                  "♻️ Hit&Run：否",
                  "⭐ 评分：8.6",
                  "📚 类型：电视剧 · 动画",
+                 "👥 小组：ADWeb",
+                 "📁 分类：07-国漫",
+                 "🕐 下载：%s" % now,
+                 "🎬 TMDB：281233",
                  "📡 来源：MP搜索 · 观众",
+                 self._integrated_name_fold_line(
+                     "Beyond Time s Gaze S01E54 2025 2160p HQ WEB-DL "
+                     "H265 HDR AAC-ADWeb[[国创连载] 光阴之外 第54集 | "
+                     "类型：动作 动画 奇幻 武侠 古装 | 主演：陈张太康 "
+                     "凌振赫 常文涛 万舒心 刘思岑 | 光阴之外 3D动画版 / "
+                     "光阴之外·末世的微光 / 光阴之外·除凶七血瞳"),
                  "📝 这是整合通知测试样例，不是真实下载。",
              ])), None),
             ("🎬 《凡人修仙传》(2020)\n新转存剧集【测试】",
              "\n".join(_swap_source_time_lines([
-                 "🕐 时间：%s" % now,
                  "📺 季集：S01 E206",
-                 "📁 分类：国产动漫",
-                 "👥 小组：ADWeb",
                  "🌟 质量：WEB-DL HDR 2160p AAC",
                  "💾 大小（单集）：1.41GB",
                  "⭐ 评分：8.6",
                  "📚 类型：电视剧 · 动画",
+                 "👥 小组：ADWeb",
+                 "📁 分类：国产动漫",
+                 "🕐 时间：%s" % now,
                  "📡 来源：TTD搜索 · 观影",
                  "📝 这是整合通知测试样例，不是真实转存。",
              ])), None),
             ("🎬 《凡人修仙传》(2020)\n新入库剧集【测试】",
              "\n".join(_swap_source_time_lines([
-                 "🕐 时间：%s" % now,
                  "📺 季集：S01 E205",
-                 "📁 分类：07-国漫",
-                 "👥 小组：ADWeb",
                  "🌟 质量：WEB-DL HDR 2160p AAC",
                  "💾 大小（单集）：1.41GB",
                  "⭐ 评分：8.6",
                  "📚 类型：电视剧 · 动画",
+                 "👥 小组：ADWeb",
+                 "📁 分类：07-国漫",
+                 "🕐 时间：%s" % now,
+                 "🎬 TMDB：281233",
                  "📡 来源：MP搜索 · 观众",
                  self._integrated_plot_line(
                      "这是整合通知测试样例剧情，默认折叠在最后一行，"
@@ -6002,15 +6270,17 @@ class MpTtdLink(_PluginBase):
              ])), None),
             ("🔄 《你是我的眼》(2015)\n洗版入库【测试】",
              "\n".join(_swap_source_time_lines([
-                 "🕐 时间：%s" % now,
                  "📺 季集：S01 E01-E32（共32集）",
-                 "📁 分类：01-国产剧",
-                 "👥 小组：HDSWEB",
                  "🌟 质量：WEB-DL 2160p → WEB-DL HQ 2160p",
                  "💾 大小（合计 32 集）：63.69GB → 72.80GB（单集平均 1.99GB → 2.28GB）",
                  "🔄 洗版：高码提升：非高码 → 高码（HQ）",
                  "📚 类型：电视剧",
-                 "📡 来源：MP搜索 · 天空",
+                 "👥 小组：HDSWEB",
+                 "📁 分类：01-国产剧",
+                 "🕐 时间：%s" % now,
+                 "🎬 TMDB：281233",
+                 "📡 来源：频道监控 · Re0 · 频道新帖",
+                 "🪙 积分：0分",
                  self._integrated_plot_line(
                      "这是整合通知测试样例剧情，默认折叠在最后一行，"
                      "点开看全文，不是真实入库。"),
@@ -10427,8 +10697,51 @@ class MpTtdLink(_PluginBase):
         「已整理·待确认」（即使集已在 Emby）。此处对仍无证据的
         已入库记录按 TMDB 多条目并集现查（同 _emby_paths_union），
         查到真实路径即写 emby_path 并按路径重定存储阶段；查不到
-        不写、保持待确认等存量排查补刷。分组上限 20、结果缓存
-        60 秒，防快照高频重建打爆 Emby。返回补证据条数。"""
+        不写、保持待确认等存量排查补刷。近三日全量、存量上限 80 轮转、结果缓存
+        60 秒，防快照高频重建打爆 Emby。返回补证据条数。
+        2.6.71：① claim 已 VERIFIED_IN_EMBY 的 verified_media.path
+        是权威验真证据，先用它补 emby_path（《第一序列》S02E03/
+        《一帘幽梦》claim 早已验真、展示层却挂待确认实证）；
+        ② 分组按 LOCAL 待确认优先 + 最近整理优先排序，上限
+        20→80——旧口径按收集序只处理前 20 组，存量待确认
+        22 组 + 非 LOCAL 无证据组占满名额，老组永久饿死。"""
+        # 2.6.71 claim 验真证据直用：VERIFIED_IN_EMBY 的
+        # verified_media.path 即 Emby 实查落点，不必再查 Emby。
+        _claim_filled = 0
+        _claim_cache: Dict[str, Any] = {}
+        for r in records or []:
+            if not isinstance(r, dict) or r.get("is_failed"):
+                continue
+            if str(r.get("status") or "") not in ("已入库", "最新入库"):
+                continue
+            if self._has_emby_evidence(r):
+                continue
+            _cid = str(r.get("claim_id") or "").strip()
+            if not _cid:
+                continue
+            if _cid not in _claim_cache:
+                try:
+                    _claim_cache[_cid] = self._v2_claim_ledger().get_claim(_cid) or {}
+                except Exception:
+                    _claim_cache[_cid] = {}
+            _crow = _claim_cache.get(_cid) or {}
+            if str(_crow.get("state") or "") != "VERIFIED_IN_EMBY":
+                continue
+            _media = _crow.get("verified_media") or {}
+            if isinstance(_media, str):
+                try:
+                    _media = json.loads(_media or "{}")
+                except Exception:
+                    _media = {}
+            _cpath = str((_media or {}).get("path") or "").strip()
+            if _cpath:
+                r["emby_path"] = _cpath
+                r.pop("emby_pending", None)
+                _claim_filled += 1
+        if _claim_filled:
+            logger.info(
+                f"MpTtdLink 快照验真 claim 证据补齐 {_claim_filled} 条"
+                "（VERIFIED_IN_EMBY verified_media.path）")
         groups = {}
         for r in records or []:
             if not isinstance(r, dict) or r.get("is_failed"):
@@ -10452,21 +10765,61 @@ class MpTtdLink(_PluginBase):
                 b = int(m.group(3)) if m.group(3) else a
                 eps = list(range(a, min(b, a + 500) + 1))
                 kind = "tv"
+            elif re.fullmatch(r"S\d{1,2}", eps_s.strip(), re.I):
+                # 2.6.71 整季包 eps="S01" 无集号：按剧查该季，
+                # 任一集在库即证据（此前按电影查 TMDB 永远查不到，
+                # 存量 4 条整季包永久待确认实证）。
+                season = int(eps_s.strip()[1:])
+                eps, kind = [], "tv"
             else:
                 season, eps, kind = 0, [0], "movie"
             key = (kind, tid, season)
             g = groups.setdefault(key, {"kind": kind, "tmdb_id": tid,
                                         "season": season,
                                         "title": str(r.get("title") or ""),
-                                        "eps": set(), "recs": []})
+                                        "eps": set(), "recs": [],
+                                        "local": False, "latest": 0.0})
             g["eps"].update(eps)
             g["recs"].append((r, eps))
+            if str(r.get("storage_stage") or "") == "LOCAL" or \
+                    str(r.get("final_storage_stage") or "") == "LOCAL":
+                g["local"] = True
+            _odt = self._parse_time(r.get("organize_at")
+                                    or r.get("at_raw") or "")
+            if _odt is not None:
+                g["latest"] = max(g["latest"], _odt.timestamp())
         if not groups:
-            return 0
+            return _claim_filled
         cache = self.__dict__.setdefault("_union_fallback_cache", {})
         now = time.time()
         filled = 0
-        for key, g in list(groups.items())[:20]:
+        _t0 = time.time()
+        _ordered = sorted(
+            groups.items(),
+            key=lambda kv: (0 if kv[1].get("local") else 1,
+                            -float(kv[1].get("latest") or 0)))
+        # 2.6.72 哥哥定机制：当日/近三日（72 小时）待确认/证据
+        # 兜底全部处理、不受上限截断；上限 80 只约束三日外存量
+        # 分批轮转（游标每轮推进，查不到证据的老组不占死名额，
+        # 存量最终全覆盖）。近三日组数天然有界（快照近 7 天
+        # ≤300 条），全量处理不会打爆 Emby。
+        _recent_cut = now - 3 * 86400
+        _recent = [kv for kv in _ordered
+                   if float(kv[1].get("latest") or 0) >= _recent_cut]
+        _older = [kv for kv in _ordered
+                  if float(kv[1].get("latest") or 0) < _recent_cut]
+        _cap = 80
+        if len(_older) > _cap:
+            _cursor = int(self.__dict__.get(
+                "_union_fallback_cursor") or 0) % len(_older)
+            _older_sel = (_older[_cursor:] + _older[:_cursor])[:_cap]
+            self.__dict__["_union_fallback_cursor"] = \
+                (_cursor + _cap) % len(_older)
+        else:
+            _older_sel = _older
+        _todo = _recent + _older_sel
+        _recent_recs = sum(len(g["recs"]) for _, g in _recent)
+        for key, g in _todo:
             paths_map = None
             hit_cache = cache.get(key)
             if hit_cache and now - float(hit_cache[0]) < 60:
@@ -10481,7 +10834,8 @@ class MpTtdLink(_PluginBase):
                 continue
             for r, eps in g["recs"]:
                 paths = []
-                for ep in eps:
+                _eps_iter = eps if eps else sorted(paths_map.keys())
+                for ep in _eps_iter:
                     for pth in paths_map.get(ep) or []:
                         if pth not in paths:
                             paths.append(pth)
@@ -10507,10 +10861,12 @@ class MpTtdLink(_PluginBase):
                 except Exception:
                     pass
                 filled += 1
-        if filled:
-            logger.info(
-                f"MpTtdLink 快照验真并集兜底补证据 {filled} 条"
-                "（最近3000窗口外记录按 TMDB 现查确认在库）")
+        filled += _claim_filled
+        logger.info(
+            f"MpTtdLink 快照验真并集兜底：近3日 {_recent_recs} 条/"
+            f"{len(_recent)} 组全量处理，存量 {len(_older_sel)}/"
+            f"{len(_older)} 组轮转，补证据 {filled} 条，"
+            f"耗时 {time.time() - _t0:.1f} 秒")
         return filled
 
     def _collect_recent_downloads(self, shows_list: List[Dict[str, Any]], today: str) -> Tuple[List[Dict[str, Any]], Optional[str]]:
@@ -17375,9 +17731,6 @@ class MpTtdLink(_PluginBase):
                 lines.append("📝 名称：%s" % self._integrated_sanitize(
                     _rname, 200))
             _cat = category if channel == "mp" else category_ttd
-            if _cat and (idx == 1 or _cat != _prev_cat):
-                lines.append("📁 分类：%s" % _cat)
-            _prev_cat = _cat
             group = str(res.get("release_group") or "").strip()
             if not group:
                 _src_title = str(res.get("source_title") or res.get("torrent_name")
@@ -17387,8 +17740,12 @@ class MpTtdLink(_PluginBase):
                 if _m and not re.search(r"\d{3,4}p|h\.?26[45]|x26[45]",
                                         _m.group(1), re.I):
                     group = _m.group(1)
+            # 2.6.77 哥哥定：小组放在分类上方（下载/入库同口径）。
             if group:
                 lines.append("👥 小组：%s" % group)
+            if _cat and (idx == 1 or _cat != _prev_cat):
+                lines.append("📁 分类：%s" % _cat)
+            _prev_cat = _cat
             quality = self._gapfill_quality_text(res)
             _audio = str(res.get("audio_encode") or "").strip()
             if _audio and _audio.lower() not in quality.lower():
@@ -23515,11 +23872,9 @@ class MpTtdLink(_PluginBase):
             title_line = (f"🔄 《{title}》({year})\n洗版入库" if is_wash
                           else f"🎬 《{title}》({year})\n已入库")
             total_eps = sum(len(v) for v in eps_by_season.values())
-            # 2.5.37 全部通知字段顺序统一：时间/季集/分类/小组/质量/
-            # 大小/洗版/评分/类型/来源/TMDB（整合关时的旧入库同口径）。
-            lines = ["🕐 时间：%s" % datetime.now(_CST_TZ).strftime(
-                         "%Y-%m-%d %H:%M:%S"),
-                     f"📺 季集：{self._fmt_episode_list(eps_by_season)}"
+            # 2.6.79 哥哥定顺序：季集→质量→大小→洗版→评分→类型→
+            # 小组→分类→时间→TMDB→来源（整合关时的旧入库同口径）。
+            lines = [f"📺 季集：{self._fmt_episode_list(eps_by_season)}"
                      + (f"（共{total_eps}集）" if total_eps > 1 else ""),
                      f"📂 文件：{total_eps}个"]
             rating = ""
@@ -23536,20 +23891,12 @@ class MpTtdLink(_PluginBase):
                 cat = self._ttd_category_name(tmdb_dict, kind) if tmdb_dict else ""
             except Exception:
                 cat = ""
-            if cat:
-                lines.append(f"📁 分类：{cat}")
             first_cand: Dict[str, Any] = {}
             for ep in sorted(cand_by_ep):
                 first_cand = cand_by_ep[ep] or {}
                 break
-            _oname = str(first_cand.get("resource_name")
-                         or first_cand.get("source_title") or "").strip()
-            if _oname:
-                lines.append("📝 名称：%s" % self._integrated_sanitize(
-                    _oname, 200))
+            # 2.6.76 哥哥定：入库通知名称行删除（旧模板同口径）。
             group = str(first_cand.get("release_group") or "")
-            if group:
-                lines.append(f"👥 小组：{group}")
             quality = self._fmt_quality(first_cand)
             lines.append(f"🌟 质量：{quality}")
             size = str(first_cand.get("size") or "")
@@ -23564,7 +23911,14 @@ class MpTtdLink(_PluginBase):
             if rating:
                 lines.append(f"⭐ 评分：{rating}")
             lines.append(f"📚 类型：{'电视剧' if kind == 'tv' else '电影'}")
-            # 来源（最后一行）。
+            # 2.6.79：小组、分类放类型下方，时间在其后。
+            if group:
+                lines.append(f"👥 小组：{group}")
+            if cat:
+                lines.append(f"📁 分类：{cat}")
+            lines.append("🕐 时间：%s" % datetime.now(_CST_TZ).strftime(
+                "%Y-%m-%d %H:%M:%S"))
+            # 来源在 TMDB 下方（中央重排兜底）。
             # 2.5.36 三层来源：入库方式+最初来源+渠道（同整合通知）。
             _origin = _origin_label(first_cand, sid=_sid,
                                     default="主动订阅")
@@ -23576,11 +23930,11 @@ class MpTtdLink(_PluginBase):
                 first_cand.get("resource_url"))
             if _origin == "频道监控" and not _chan:
                 _chan = "115频道"
+            if tmdb_id:
+                lines.append(f"🎬 TMDB：{tmdb_id}")
             lines.append("📡 来源：%s" % _source_label_with_trigger(
                 _notify_origin_display(_origin), _chan,
                 _cand_trigger_label(first_cand, _origin)))
-            if tmdb_id:
-                lines.append(f"🎬 TMDB：{tmdb_id}")
             # 2.5.7 海报：订阅自带优先，其次复用上面已取的 TMDB
             # 详情 poster_path，不为通知多查一次 TMDB。
             _poster = self._notify_poster(
@@ -31297,6 +31651,15 @@ class MpTtdLink(_PluginBase):
         return "**>📝 剧情：%s||" % text if text else ""
 
     @staticmethod
+    def _integrated_name_fold_line(name: Any) -> str:
+        """2.6.76 哥哥定：下载通知整个名称部分全部折叠、放 TMDB
+        下方。名称不截断副标题（上限放宽防异常超长），TG 走
+        expandable 折叠引用、其他渠道纯文本。"""
+        text = MpTtdLink._integrated_sanitize(str(name or ""), 1000)
+        text = " ".join(text.split())
+        return "**>📝 名称：%s||" % text if text else ""
+
+    @staticmethod
     def _integrated_quality_text(info: Dict[str, Any],
                                  cand: Dict[str, Any],
                                  org_rec: Dict[str, Any]) -> str:
@@ -31628,9 +31991,10 @@ class MpTtdLink(_PluginBase):
             info["_quality"] = quality
             info["_size"] = size
             info["_group"] = self._integrated_group_text(info, cand, dl)
+            _claim_notify = self._claim_for_notify(info)
             info["_source"] = self._integrated_source_label(
                 info, cand, org_rec, dl, ctx["sid"],
-                claim=self._claim_for_notify(info))
+                claim=_claim_notify)
             # 积分行素材：候选实际扣分（已解锁计 0，同链接去重键）；
             # MP 本地/午夜来源 0 分；其余拿不到记 None 显示未知。
             if str(info["_source"]).startswith(("MP", "午夜")):
@@ -31648,9 +32012,12 @@ class MpTtdLink(_PluginBase):
                 else:
                     info["_points"] = None
                 info["_points_key"] = str(cand.get("item_key") or "")
-            elif str(info["_source"]).startswith(("MP", "午夜")):
-                info["_points"] = 0
-                info["_points_key"] = ""
+            elif self._claim_points(_claim_notify) is not None:
+                # 2.6.74：候选关联不到时用 claim 实扣积分，
+                # 免费认领 0 分如实显示，不再写未知。
+                info["_points"] = self._claim_points(_claim_notify)
+                info["_points_key"] = str(
+                    (_claim_notify or {}).get("claim_id") or "")
             else:
                 info["_points"] = None
                 info["_points_key"] = ""
@@ -31713,6 +32080,23 @@ class MpTtdLink(_PluginBase):
                 wash_reason = str(evidence.get("reason") or "")
                 if isinstance(evidence.get("old"), dict):
                     info["_old"] = evidence["old"]
+            if prev_sent and is_wash and self._quality_not_better(
+                    quality, prev.get("quality") or "",
+                    size, prev.get("size") or "") \
+                    and self._integrated_path_exists(
+                        prev.get("path")) is True:
+                # 2.6.74 沧元图 E109 实证：旧版文件仍在、新版
+                # 不更优 = 同集重复副本并存，不是洗版替换；
+                # 跳过通知且不覆盖台账旧版快照。旧文件已删的
+                # 真降级替换仍走下方洗版疑似降级通知。
+                logger.info(
+                    f"MpTtdLink 整合通知跳过同集重复副本 {info['key']}"
+                    f"（旧版仍在、新版不更优：{prev.get('quality')}"
+                    f" vs {quality}）")
+                self._integrated_record_skip(
+                    info["key"], "同集重复副本不优于已有版（旧版仍在）",
+                    info.get("path") or "")
+                continue
             if prev_sent and not is_wash:
                 logger.info(
                     f"MpTtdLink 整合通知跳过同集多版本 {info['key']}（只发第一条）")
@@ -31760,9 +32144,9 @@ class MpTtdLink(_PluginBase):
                 "实体入库（已有Strm资源）" if _is_mat else (
                     "新入库电影" if kind == "movie" else "新入库剧集")))
         lines = [""]  # 2.5.35 标题与正文间空一行（哥哥定）；2.5.22 标题只走 title 参数
+        # 2.6.79 哥哥定顺序：季集→质量→大小→洗版→评分→类型→
+        # 小组→分类→时间→TMDB→来源→折叠剧情，时间行后补。
         at = self._fmt_notify_time(first.get("at"))
-        if at:
-            lines.append("🕐 时间：%s" % at)
         if kind == "tv":
             eps_by_season: Dict[int, List[int]] = {}
             for it in batch:
@@ -31775,18 +32159,8 @@ class MpTtdLink(_PluginBase):
                 if _n_eps > 1:
                     ep_text += "（共%d集）" % _n_eps
                 lines.append("📺 季集：%s" % ep_text)
-        # 2026-12-22 哥哥定：季集行只显季集，资源名称单独一行
-        # 📝名称（各类通知一致）；拿不到不编造。
-        _res_names = []
-        for it in batch:
-            _rn = str(it.get("ep_name") or "").strip()
-            if not _rn and it.get("path"):
-                _rn = str(it["path"]).replace("\\", "/").rstrip("/").split("/")[-1]
-            if _rn and _rn not in _res_names:
-                _res_names.append(_rn)
-        if _res_names:
-            lines.append("📝 名称：%s" % self._integrated_sanitize(
-                _res_names[0], 200))
+        # 2.6.76 哥哥定：入库通知名称那行直接删除（下载通知才
+        # 折叠保留名称，见 _integrated_download_notify）。
         # 分类（2.5.61 哥哥定）：按整理方显示——实际落点分类段最准
         # （TTD 落国产电影、MP 落 04-华语电影）；落点读不到再按来源
         # 推导，TTD·115网盘整理用 TTD 分类、MP·站点下载用 MP 分类，
@@ -31805,11 +32179,7 @@ class MpTtdLink(_PluginBase):
                         ctx["tmdb_dict"], kind) or ""
             except Exception as err:
                 logger.debug(f"MpTtdLink 整合通知分类推导失败: {err}")
-        if category:
-            lines.append("📁 分类：%s" % category)
         group = next((it.get("_group") for it in batch if it.get("_group")), "")
-        if group:
-            lines.append("👥 小组：%s" % group)
         quality = next((it.get("_quality") for it in batch
                         if it.get("_quality")), "")
         old_quality = ""
@@ -31910,11 +32280,18 @@ class MpTtdLink(_PluginBase):
         if genres:
             type_text += " · " + "、".join(genres[:3])
         lines.append("📚 类型：%s" % type_text)
+        # 2.6.79：小组、分类放类型下方，时间在其后，TMDB→来源。
+        if group:
+            lines.append("👥 小组：%s" % group)
+        if category:
+            lines.append("📁 分类：%s" % category)
+        if at:
+            lines.append("🕐 时间：%s" % at)
         source = next((it.get("_source") for it in batch if it.get("_source")),
                       "未知")
-        lines.append("📡 来源：%s" % source)
         if first.get("tmdb_id"):
             lines.append("🎬 TMDB：%s" % first["tmdb_id"])
+        lines.append("📡 来源：%s" % source)
         overview = str(first.get("overview") or "").strip()
         if not overview and ctx.get("tmdb_dict"):
             overview = str(ctx["tmdb_dict"].get("overview") or "").strip()
@@ -32695,22 +33072,18 @@ class MpTtdLink(_PluginBase):
                 "洗版下载" if is_wash else "开始下载")
             # 2.6.65 哥哥定：下载通知「时间」改「下载」，表示从
             # 什么时候开始下载（DownloadAdded 触发时刻）。
-            lines = ["🕐 下载：%s" % datetime.now(_CST_TZ).strftime(
-                "%Y-%m-%d %H:%M:%S")]
+            # 2.6.79 哥哥定顺序：季集→质量→大小→洗版→评分→类型→
+            # 小组→分类→时间（下载）→TMDB→来源→折叠名称；站点行
+            # 删除（来源里已有）。时间行在类型/小组/分类之后补。
+            lines = []
+            _dl_time = datetime.now(_CST_TZ).strftime(
+                "%Y-%m-%d %H:%M:%S")
             if kind == "tv" and info.get("episodes"):
                 _ep_t = self._fmt_episode_list(
                     {int(info.get("season") or 1): info["episodes"]})
                 if len(info["episodes"]) > 1:
                     _ep_t += "（共%d集）" % len(info["episodes"])
                 lines.append("📺 季集：%s" % _ep_t)
-            if info.get("torrent_name"):
-                lines.append("📝 名称：%s" % self._integrated_sanitize(
-                    info["torrent_name"], 200))
-            if info.get("site"):
-                lines.append("🌐 站点：%s" % info["site"])
-            # 2.6.65 哥哥定：小组放站点下方，分类下移。
-            if info.get("group"):
-                lines.append("👥 小组：%s" % info["group"])
             category = str(info.get("category") or "").strip()
             if not category and info.get("tmdb_id"):
                 # 2.5.37 类别缺失按 TMDB 推导（与真入库/转存同口径；
@@ -32721,8 +33094,6 @@ class MpTtdLink(_PluginBase):
                 except Exception as err:
                     logger.debug(
                         f"MpTtdLink 整合通知下载分类推导失败: {err}")
-            if category:
-                lines.append("📁 分类：%s" % category)
             quality = self._integrated_title_quality(
                 info.get("torrent_name"), info.get("description"))
             size_text = ""
@@ -32937,9 +33308,23 @@ class MpTtdLink(_PluginBase):
             if info.get("genres"):
                 _type_text += " · " + "、".join(info["genres"][:3])
             lines.append("📚 类型：%s" % _type_text)
-            lines.append("📡 来源：%s" % source_label)
+            # 2.6.79：小组、分类放类型下方，时间（下载）在其后，
+            # TMDB→来源→折叠名称。
+            if info.get("group"):
+                lines.append("👥 小组：%s" % info["group"])
+            if category:
+                lines.append("📁 分类：%s" % category)
+            lines.append("🕐 下载：%s" % _dl_time)
             if info.get("tmdb_id"):
                 lines.append("🎬 TMDB：%s" % info["tmdb_id"])
+            lines.append("📡 来源：%s" % source_label)
+            # 2.6.76 哥哥定：下载通知整个名称全部折叠放 TMDB 下方；
+            # 2.6.78 来源行紧跟 TMDB 顺位第一，名称折叠在其后
+            # （无 TMDB 时来源在折叠名称之前）。
+            _name_fold = self._integrated_name_fold_line(
+                info.get("torrent_name"))
+            if _name_fold:
+                lines.append(_name_fold)
             # 海报订阅已由 _integrated_download_enrich 按订阅 ID/TMDB
             # 关联好（2.5.70），不再只靠 tmdb 反查。
             poster = self._notify_poster(
@@ -33338,10 +33723,11 @@ class MpTtdLink(_PluginBase):
             title, ("(%s)" % first["year"]) if first.get("year") else "",
             "洗版转存" if is_wash else (
                 "新转存电影" if kind == "movie" else "新转存剧集"))
+        # 2.6.79 哥哥定顺序：季集→质量→大小→洗版→评分→类型→
+        # 小组→分类→时间→TMDB→来源→折叠，网盘转存同口径；
+        # 名称折叠放来源后、剧情前，时间行后补。
         lines = []
         at = self._fmt_notify_time(first.get("at"))
-        if at:
-            lines.append("🕐 时间：%s" % at)
         if kind == "tv" and eps:
             _ep_t = self._fmt_episode_list(
                 {int(first.get("season") or 1): eps})
@@ -33355,8 +33741,6 @@ class MpTtdLink(_PluginBase):
                        if str(i.get("resource_name") or
                               (i.get("cand") or {}).get("source_title") or
                               "").strip()), "")
-        if _tname:
-            lines.append("📝 名称：%s" % self._integrated_sanitize(_tname, 200))
         tmdb_dict = _kind_tmdb
         category = ""
         if tmdb_dict:
@@ -33365,12 +33749,8 @@ class MpTtdLink(_PluginBase):
                 category = self._ttd_category_name(tmdb_dict, kind) or ""
             except Exception as err:
                 logger.debug(f"MpTtdLink 整合通知转存分类推导失败: {err}")
-        if category:
-            lines.append("📁 分类：%s" % category)
         group_name = next((i.get("group") for i in group if i.get("group")),
                           "")
-        if group_name:
-            lines.append("👥 小组：%s" % group_name)
         if quality:
             if is_wash and old_quality and old_quality != quality:
                 lines.append("🌟 质量：%s → %s" % (old_quality, quality))
@@ -33421,9 +33801,20 @@ class MpTtdLink(_PluginBase):
         if _genres:
             _type_text += " · " + "、".join(_genres[:3])
         lines.append("📚 类型：%s" % _type_text)
-        lines.append("📡 来源：%s" % first.get("source_label"))
+        # 2.6.79：小组、分类放类型下方，时间在其后，TMDB→来源→
+        # 折叠名称。
+        if group_name:
+            lines.append("👥 小组：%s" % group_name)
+        if category:
+            lines.append("📁 分类：%s" % category)
+        if at:
+            lines.append("🕐 时间：%s" % at)
         if first.get("tmdb_id"):
             lines.append("🎬 TMDB：%s" % first["tmdb_id"])
+        lines.append("📡 来源：%s" % first.get("source_label"))
+        _name_fold = self._integrated_name_fold_line(_tname)
+        if _name_fold:
+            lines.append(_name_fold)
         # 2.5.49：转存通知补剧情（与真入库一致，折叠放最后一行）。
         _ov = str((tmdb_dict or {}).get("overview") or "").strip()
         if _ov:
@@ -34820,15 +35211,36 @@ class MpTtdLink(_PluginBase):
             g = groups.setdefault(key, {"kind": kind, "tmdb_id": int(tid or 0),
                                         "season": int(season or 0),
                                         "title": str(title or ""),
-                                        "eps": set(), "dirs": set()})
+                                        "eps": set(), "dirs": set(),
+                                        "latest": 0.0})
             g["eps"].update(eps)
             g["dirs"].update(dirs or [])
 
-        # ① 快照待确认记录（展示口径的存量全集）
+        # ① 快照待确认记录 + 90 天收集缓存待确认（2.6.71：
+        # 快照只留近 7 天 ≤300 条，存量待确认 48 条全在缓存
+        # 里、此前排查永远扫不到；两处合并去重后同口径排查）
         snap = self._load_data("display_snapshot", {}) or {}
         cl = None
-        for field in ("recent_transfers", "recent_downloads"):
-            for rec in snap.get(field) or []:
+        _sweep_recs: List[Dict[str, Any]] = []
+        _seen_rec = set()
+        _cache90 = getattr(self, "_records_90d_cache", None)
+        _src_lists = [snap.get("recent_transfers") or [],
+                      snap.get("recent_downloads") or []]
+        if isinstance(_cache90, tuple) and len(_cache90) == 3:
+            _src_lists += [list(_cache90[1] or []),
+                           list(_cache90[2] or [])]
+        for _lst in _src_lists:
+            for _r in _lst:
+                if not isinstance(_r, dict):
+                    continue
+                _rk = (str(_r.get("id") or ""), str(_r.get("title") or ""),
+                       str(_r.get("eps") or ""), str(_r.get("at_raw") or ""))
+                if _rk in _seen_rec:
+                    continue
+                _seen_rec.add(_rk)
+                _sweep_recs.append(_r)
+        for field in ("_sweep",):
+            for rec in _sweep_recs:
                 if not isinstance(rec, dict) or rec.get("is_failed"):
                     continue
                 if "待确认" not in str(rec.get("status") or "") and \
@@ -34852,6 +35264,11 @@ class MpTtdLink(_PluginBase):
                     b = int(m.group(3)) if m.group(3) else a
                     eps = list(range(a, min(b, a + 500) + 1))
                     kind = "tv"
+                elif re.fullmatch(r"S\d{1,2}",
+                                  str(rec.get("eps") or "").strip(), re.I):
+                    # 整季包无集号：以 E1 为探针验真整季在库
+                    season = int(str(rec.get("eps")).strip()[1:])
+                    eps, kind = [1], "tv"
                 else:
                     season, eps, kind = 0, [0], "movie"
                 dirs: List[str] = []
@@ -34871,6 +35288,12 @@ class MpTtdLink(_PluginBase):
                 if rec.get("emby_path"):
                     dirs += self._stock_verify_dirs(str(rec["emby_path"]))
                 _add(kind, tid, season, rec.get("title"), eps, dirs)
+                _gk = (kind, int(tid or 0), int(season or 0),
+                       "" if tid else str(rec.get("title") or ""))
+                if org is not None and _gk in groups:
+                    groups[_gk]["latest"] = max(
+                        float(groups[_gk].get("latest") or 0),
+                        org.timestamp())
         # ② ORGANIZED/VERIFY_WARN 认领（无展示记录也不漏）
         try:
             if cl is None:
@@ -34905,7 +35328,12 @@ class MpTtdLink(_PluginBase):
             state = {}
         state = {k: v for k, v in state.items()
                  if now - float(v or 0) < 7 * 86400}
-        for key, g in groups.items():
+        _enqueued_cap = 10
+        for key, g in sorted(
+                groups.items(),
+                key=lambda kv: -float(kv[1].get("latest") or 0)):
+            if result["enqueued"] >= _enqueued_cap:
+                break
             skey = "%s:%s:%s:%s:%s" % (
                 key[0], key[1], key[2], key[3],
                 ",".join(str(e) for e in sorted(g["eps"])))
@@ -35591,6 +36019,15 @@ class MpTtdLink(_PluginBase):
             state = self._load_data(self.CD2_MOVE_STATE_KEY, {})
             if not isinstance(state, dict):
                 state = {}
+            # 2.6.70：存量台账旧路径一次性回填（有 Emby 目标证据
+            # 才写）；全部分片查询成功才标记完成，失败下轮重试。
+            if not dry_run and state.get(
+                    "ledger_backfill_done") != "2.6.70":
+                _bf = self._cd2_ledger_backfill(mappings)
+                result["ledger_backfill"] = _bf
+                if not _bf.get("failed"):
+                    state["ledger_backfill_done"] = "2.6.70"
+                    self._save_data_safe(self.CD2_MOVE_STATE_KEY, state)
             snapshots = state.get("snapshots") or {}
             waiting = state.get("waiting") or {}
             alerts = list(state.get("alerts") or [])
@@ -35832,6 +36269,94 @@ class MpTtdLink(_PluginBase):
             sorted(entry.get("dirs") or []),
             entry.get("kind") or "tv")
 
+    def _ledger_rewrite_paths(self, tmdb_id: int, season: int,
+                              ep_paths: Dict[int, str],
+                              verified_by: str) -> int:
+        """2.6.70：把台账行 file_path 回写为已验真的 Emby 目标路径。
+        只改已有行且路径确有变化的行；返回回写条数。"""
+        if not ep_paths or not int(tmdb_id or 0):
+            return 0
+        now = datetime.now().isoformat(timespec="seconds")
+        changed = 0
+        try:
+            with self._ledger_lock:
+                shard = self._ledger_load_shard(int(tmdb_id), int(season))
+                rows = shard.get("rows") or {}
+                for row in rows.values():
+                    if not isinstance(row, dict):
+                        continue
+                    try:
+                        ep = int(row.get("episode"))
+                    except (TypeError, ValueError):
+                        continue
+                    path = ep_paths.get(ep)
+                    if not path or row.get("file_path") == path:
+                        continue
+                    row["file_path"] = path
+                    row["emby_library"] = self._ledger_library_of(path)
+                    row["in_emby"] = True
+                    row["emby_last_verified_at"] = now
+                    row["emby_verified_by"] = verified_by
+                    row["last_checked_at"] = now
+                    row["stale"] = False
+                    changed += 1
+                if changed:
+                    self._ledger_save_shard(shard)
+        except Exception as err:
+            logger.warning(
+                f"MpTtdLink 台账路径回写失败 tmdb={tmdb_id} "
+                f"S{season}: {err}")
+            return 0
+        if changed:
+            logger.info(
+                f"MpTtdLink 台账路径回写 tmdb={tmdb_id} S{season} "
+                f"{changed} 行 -> CD2 目标路径（{verified_by}）")
+        return changed
+
+    def _cd2_ledger_backfill(self, mappings) -> Dict[str, Any]:
+        """2.6.70 存量回填：扫全部台账分片，Emby 已有 CD2 目标
+        路径且与台账 file_path 不一致的行回写目标路径（有 Emby
+        实查证据才写）；查询失败的分片留待下轮重试。"""
+        dest_prefixes = [str(m.get("emby_dest") or "").rstrip("/") + "/"
+                         for m in mappings if m.get("emby_dest")]
+        result = {"rewritten": 0, "shards": 0, "failed": 0}
+        if not dest_prefixes:
+            return result
+        try:
+            with self._ledger_lock:
+                meta = self._load_data_strict(LEDGER_META_KEY, None)
+            shard_ids = list((meta or {}).get("shards") or [])
+        except Exception as err:
+            logger.warning(f"MpTtdLink 台账回填读索引失败: {err}")
+            result["failed"] += 1
+            return result
+        for shard_id in shard_ids:
+            try:
+                tmdb_id, season = (int(x) for x in str(shard_id).split(":"))
+            except (TypeError, ValueError):
+                continue
+            paths_map = self._emby_paths_union(
+                {"tmdb_id": tmdb_id, "season": season,
+                 "kind": "tv", "title": ""})
+            if paths_map is None:
+                result["failed"] += 1
+                continue
+            result["shards"] += 1
+            ep_paths = {}
+            for ep, paths in (paths_map or {}).items():
+                for path in paths or []:
+                    if any(path.startswith(dp) for dp in dest_prefixes):
+                        ep_paths[int(ep)] = path
+                        break
+            if ep_paths:
+                result["rewritten"] += self._ledger_rewrite_paths(
+                    tmdb_id, season, ep_paths, "cd2_ledger_backfill")
+        logger.info(
+            "MpTtdLink 台账存量路径回填："
+            f"分片 {result['shards']}，回写 {result['rewritten']} 行，"
+            f"查询失败 {result['failed']} 片")
+        return result
+
     def _cd2_move_verify_round(self, entry: Dict[str, Any]) -> None:
         timeout_sec = max(3, int(getattr(
             self, "_cd2_move_verify_timeout_minutes", 15) or 15)) * 60
@@ -35846,6 +36371,19 @@ class MpTtdLink(_PluginBase):
                     missing.append(ep)
             verified = [ep for ep in want if ep not in missing]
             if verified:
+                # 2.6.70：验真通过同步回写台账行路径到 CD2 目标，
+                # 防台账停留在本地/分享 STRM 旧路径误导洗版基线。
+                _vp = {}
+                for ep in verified:
+                    _path = next(
+                        (pp for pp in paths_map.get(ep) or []
+                         if pp.startswith(dest_prefix)), "")
+                    if _path:
+                        _vp[ep] = _path
+                if _vp and int(entry.get("tmdb_id") or 0):
+                    self._ledger_rewrite_paths(
+                        int(entry["tmdb_id"]), int(entry["season"]),
+                        _vp, "cd2_move_verify")
                 for ep in verified:
                     path = next(
                         (p for p in paths_map.get(ep) or []
@@ -37671,9 +38209,10 @@ class MpTtdLink(_PluginBase):
         # （真入库/下载/转存/自动补全/汇总/洗版/失败/旧入库/测试）。
         text = str(text or "").replace("🧸 类别：", "📁 分类：") \
             .replace("📁 类别：", "📁 分类：")
-        # 2.6.52 哥哥定：全部整合通知中央兜底——来源在前、时间
-        # 在后（条件对调，已对调不翻转，覆盖下载/转存/入库/洗版/
-        # 实体/补全/停滞/失败/超时/汇总等全部类型）；名称行点号
+        # 2.6.79 哥哥定：全部整合通知中央兜底统一字段顺序——
+        # 季集→质量→大小→洗版→评分→类型→小组→分类→时间→TMDB→
+        # 来源→折叠，删站点行（覆盖下载/入库/网盘转存等全部
+        # 类型）；名称行点号
         # 后加零宽空格防中文文件名硬断。
         text = _notify_name_zwsp(
             "\n".join(_ensure_source_before_time_lines(text.split("\n"))))
@@ -37684,14 +38223,9 @@ class MpTtdLink(_PluginBase):
             text = "\n".join(
                 _ln for _ln in text.split("\n")
                 if not _ln.startswith("🪙 积分："))
-        # 2.5.49 哥哥定：积分行与上面一行中间加空行，全部通知统一
-        # （中央处理，下载/转存/真入库/补全/测试样例全覆盖）。
-        _pl = []
-        for _ln in text.split("\n"):
-            if _ln.startswith("🪙 积分：") and _pl and _pl[-1].strip():
-                _pl.append("")
-            _pl.append(_ln)
-        text = "\n".join(_pl)
+        # 2.6.80 哥哥定：正文中间不要空行，积分紧跟来源下一行
+        # （中央重排已排来源→积分并去中间空行；此处不再加空行，
+        # 标题下首空行由下方统一补，日报类结构由重排函数判定）。
         if text and not text.startswith("\n"):
             text = "\n" + text
         # 2.5.47 剧情折叠修复：MP Telegram 渠道默认 MarkdownV2 且正文经
@@ -37707,7 +38241,7 @@ class MpTtdLink(_PluginBase):
                 .replace(">", "&gt;")
             _out = []
             for _ln in _esc.split("\n"):
-                if _ln.startswith("**&gt;📝 剧情：") and _ln.endswith("||"):
+                if _ln.startswith(("**&gt;📝 剧情：", "**&gt;📝 名称：")) and _ln.endswith("||"):
                     _ln = ("<blockquote expandable>"
                            + _ln[len("**&gt;"):-2] + "</blockquote>")
                 _out.append(_ln)
@@ -37716,7 +38250,7 @@ class MpTtdLink(_PluginBase):
         def _plot_plain(_t: str) -> str:
             _out = []
             for _ln in _t.split("\n"):
-                if _ln.startswith("**>📝 剧情：") and _ln.endswith("||"):
+                if _ln.startswith(("**>📝 剧情：", "**>📝 名称：")) and _ln.endswith("||"):
                     _ln = _ln[3:-2]
                 _out.append(_ln)
             return "\n".join(_out)
@@ -37727,7 +38261,7 @@ class MpTtdLink(_PluginBase):
             return _v in ("telegram",) or _n == "telegram"
 
         _deliveries = []
-        if "**>📝 剧情：" not in text:
+        if "**>📝 剧情：" not in text and "**>📝 名称：" not in text:
             _deliveries = [(channel, text, None)]
         elif channel is not None or userid is not None:
             if _is_telegram(channel):
