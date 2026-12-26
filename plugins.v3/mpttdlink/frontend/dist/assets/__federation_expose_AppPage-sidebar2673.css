@@ -1,0 +1,1282 @@
+/* MpTtdLink 设计令牌 -- 反推自备份 v252 AppPage-v252.css:477-578（逐字）。 */
+/* --mpt-* 主题变量定义；由联邦入口 AppPage.vue 的 <script> 直接 import（见 AppPage.vue 顶部）。
+   注意：不要只在 main.js 里 import——main.js 只进调试入口，宿主加载 remote 时不走它。 */
+
+/* ===== MpTtdLink 设计令牌（2026-12-09 交付前补齐深/浅色适配） =====
+/* 深色令牌值 = 原硬编码值，深色主题视觉零变化；浅色为按对比度推导的新值。 */
+/* 主题信号：MP 在 <html> 上设置 data-glass-color-scheme="light|dark"（实测确认）。 */
+/* 默认（属性缺失）走深色：若 MP 改版不再输出该属性，退回当前可用外观而非不可读的浅色。 */
+
+/* —— 深色（默认） —— */
+:root,
+html[data-glass-color-scheme="dark"] {
+  --mpt-text-0: #ffffff;
+  --mpt-text-1: #f8fafc;
+  --mpt-text-1b: #f1f5f9;
+  --mpt-text-2: #e2e8f0;
+  --mpt-text-2b: #e0e6ed;
+  --mpt-text-2c: #cbd5e1;
+  --mpt-text-3: #94a3b8;
+  --mpt-text-4: #7d8ca3;
+  --mpt-gold: #fbbf24;
+  --mpt-gold-sub: #fde68a;
+  --mpt-green: #34d399;
+  --mpt-teal: #2dd4bf;
+  --mpt-blue: #38bdf8;
+  --mpt-blue-2: #60a5fa;
+  --mpt-blue-sub: #93c5fd;
+  --mpt-purple: #a78bfa;
+  --mpt-purple-2: #c084fc;
+  --mpt-purple-sub: #d8b4fe;
+  --mpt-cyan: #22d3ee;
+  --mpt-pink: #f472b6;
+  --mpt-red: #f87171;
+  --mpt-orange: #fb923c;
+  --mpt-warn: #f59e0b;
+  --mpt-w-001: rgba(255, 255, 255, 0.01);
+  --mpt-w-0014: rgba(255, 255, 255, 0.014);
+  --mpt-w-0015: rgba(255, 255, 255, 0.015);
+  --mpt-w-0016: rgba(255, 255, 255, 0.016);
+  --mpt-w-0018: rgba(255, 255, 255, 0.018);
+  --mpt-w-002: rgba(255, 255, 255, 0.02);
+  --mpt-w-0022: rgba(255, 255, 255, 0.022);
+  --mpt-w-0024: rgba(255, 255, 255, 0.024);
+  --mpt-w-0025: rgba(255, 255, 255, 0.025);
+  --mpt-w-0028: rgba(255, 255, 255, 0.028);
+  --mpt-w-003: rgba(255, 255, 255, 0.03);
+  --mpt-w-0045: rgba(255, 255, 255, 0.045);
+  --mpt-w-005: rgba(255, 255, 255, 0.05);
+  --mpt-w-006: rgba(255, 255, 255, 0.06);
+  --mpt-w-007: rgba(255, 255, 255, 0.07);
+  --mpt-w-008: rgba(255, 255, 255, 0.08);
+  --mpt-w-01: rgba(255, 255, 255, 0.1);
+  --mpt-w-011: rgba(255, 255, 255, 0.11);
+  --mpt-w-012: rgba(255, 255, 255, 0.12);
+  --mpt-w-014: rgba(255, 255, 255, 0.14);
+  --mpt-w-016: rgba(255, 255, 255, 0.16);
+}
+
+/* —— 浅色 —— */
+html[data-glass-color-scheme="light"] {
+  --mpt-text-0: #0f172a;
+  --mpt-text-1: #0f172a;
+  --mpt-text-1b: #0f172a;
+  --mpt-text-2: #334155;
+  --mpt-text-2b: #334155;
+  --mpt-text-2c: #334155;
+  --mpt-text-3: #475569;
+  --mpt-text-4: #64748b;
+  --mpt-gold: #b45309;
+  --mpt-gold-sub: #92400e;
+  --mpt-green: #047857;
+  --mpt-teal: #0f766e;
+  --mpt-blue: #0369a1;
+  --mpt-blue-2: #1d4ed8;
+  --mpt-blue-sub: #1e40af;
+  --mpt-purple: #6d28d9;
+  --mpt-purple-2: #7e22ce;
+  --mpt-purple-sub: #6b21a8;
+  --mpt-cyan: #0e7490;
+  --mpt-pink: #be185d;
+  --mpt-red: #b91c1c;
+  --mpt-orange: #c2410c;
+  --mpt-warn: #b45309;
+  --mpt-w-001: rgba(15, 23, 42, 0.013);
+  --mpt-w-0014: rgba(15, 23, 42, 0.018);
+  --mpt-w-0015: rgba(15, 23, 42, 0.019);
+  --mpt-w-0016: rgba(15, 23, 42, 0.021);
+  --mpt-w-0018: rgba(15, 23, 42, 0.023);
+  --mpt-w-002: rgba(15, 23, 42, 0.026);
+  --mpt-w-0022: rgba(15, 23, 42, 0.029);
+  --mpt-w-0024: rgba(15, 23, 42, 0.031);
+  --mpt-w-0025: rgba(15, 23, 42, 0.033);
+  --mpt-w-0028: rgba(15, 23, 42, 0.036);
+  --mpt-w-003: rgba(15, 23, 42, 0.039);
+  --mpt-w-0045: rgba(15, 23, 42, 0.058);
+  --mpt-w-005: rgba(15, 23, 42, 0.065);
+  --mpt-w-006: rgba(15, 23, 42, 0.078);
+  --mpt-w-007: rgba(15, 23, 42, 0.091);
+  --mpt-w-008: rgba(15, 23, 42, 0.104);
+  --mpt-w-01: rgba(15, 23, 42, 0.13);
+  --mpt-w-011: rgba(15, 23, 42, 0.143);
+  --mpt-w-012: rgba(15, 23, 42, 0.156);
+  --mpt-w-014: rgba(15, 23, 42, 0.182);
+  --mpt-w-016: rgba(15, 23, 42, 0.2);
+}
+
+
+.kpi-box[data-v-e2ffc06c] {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 14px 16px;
+  border-radius: 11px;
+  background: var(--mpt-w-0028);
+  border: 1px solid var(--mpt-w-007);
+  transition: border-color 0.18s ease, background 0.18s ease;
+}
+.kpi-box[data-v-e2ffc06c]:hover {
+  border-color: var(--mpt-w-012);
+}
+.kpi-box-muted[data-v-e2ffc06c] {
+  background: var(--mpt-w-0014);
+  border: 1px dashed var(--mpt-w-011);
+}
+/* 2.4.82（老板 10:21）：顶部卡片数字字号统一，显式 24px 不靠 text-h5/h6 差异。 */
+.kpi-num[data-v-e2ffc06c] { font-size: 24px; line-height: 1.25; letter-spacing: 0; font-variant-numeric: tabular-nums;
+}
+.kpi-dot[data-v-e2ffc06c] {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  opacity: 0.9;
+  flex-shrink: 0;
+}
+.kpi-bar[data-v-e2ffc06c] {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--mpt-w-008);
+  overflow: hidden;
+}
+.kpi-bar-fill[data-v-e2ffc06c] {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.3s ease;
+}
+
+.status-tile[data-v-de397f8c] {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 14px 16px;
+  border-radius: 11px;
+  background: var(--mpt-w-0028);
+  border: 1px solid var(--mpt-w-007);
+  transition: border-color 0.18s ease, background 0.18s ease;
+}
+.status-tile[data-v-de397f8c]:hover {
+  border-color: var(--mpt-w-012);
+}
+.status-dot[data-v-de397f8c] {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  opacity: 0.9;
+  flex-shrink: 0;
+}
+
+/* 2.4.93 海报墙：分组/筛选/进度条/悬浮/状态分层。全局样式（与原 PosterWall 一致，非 scoped）。 */
+.poster-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 10px 14px;
+}
+.poster-head .card-title-icon,
+.poster-head .card-title-text { flex: none; white-space: nowrap;
+}
+.poster-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 8px;
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.poster-filters {
+  display: flex;
+  gap: 8px;
+  flex-wrap: nowrap;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+.poster-filters::-webkit-scrollbar { display: none;
+}
+.poster-filter-chip {
+  appearance: none;
+  border: 1px solid var(--mpt-w-016);
+  background: transparent;
+  color: var(--mpt-text-2c);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 13px;
+  line-height: 1.35;
+  cursor: pointer;
+  white-space: nowrap;
+  flex: none;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.poster-filter-chip:hover { color: var(--mpt-text-1);
+}
+.poster-filter-chip.active {
+  background: #7c3aed;
+  border-color: #7c3aed;
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgba(124, 58, 237, 0.35);
+}
+.poster-filter-count { opacity: 0.72; font-size: 12px; margin-left: 2px;
+}
+/* 2.4.96（老板 01:08）：全站搜索框统一 32px 高（洗版候选表/海报墙/转存记录同款：
+   999 圆角、13px 字、16px 图标、透明底、--mpt-w-016 边框）。
+   2.4.98（老板 01:51）：宽度与上方洗版候选表 .plan-search 统一 200px
+   （flex: 0 1 200px; max-width: 200px 同口径，窄屏可收缩、胶囊区横滚）。 */
+.poster-search {
+  flex: 0 1 200px;
+  width: 200px;
+  max-width: 200px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--mpt-w-016);
+  border-radius: 999px;
+  padding: 0 12px;
+  color: var(--mpt-text-3);
+  min-width: 0;
+  box-sizing: border-box;
+  margin-left: auto;
+}
+.poster-search input {
+  appearance: none;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--mpt-text-1);
+  font-size: 13px;
+  line-height: 1.35;
+  height: 100%;
+  width: 100%;
+  min-width: 0;
+}
+.poster-search input::placeholder { color: var(--mpt-text-4);
+}
+.poster-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+  font-size: 13px;
+  color: var(--mpt-text-3);
+  margin-bottom: 6px;
+}
+.poster-stats b { color: var(--mpt-text-1); font-weight: 700;
+}
+.poster-stats .stat-today { color: var(--mpt-blue);
+}
+.poster-stats .stat-miss { color: var(--mpt-orange);
+}
+.poster-group { margin-top: 22px;
+}
+.poster-group-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 14px;
+}
+.poster-group-bar { width: 4px; height: 18px; border-radius: 2px; flex: none;
+}
+.poster-group-title { font-size: 16px; font-weight: 700; color: var(--mpt-text-1);
+}
+.poster-group-count {
+  font-size: 12px;
+  color: var(--mpt-text-3);
+  background: var(--mpt-w-006);
+  border-radius: 999px;
+  padding: 2px 8px;
+  white-space: nowrap;
+}
+.poster-group-note { font-size: 12.5px; color: var(--mpt-text-4); white-space: nowrap; margin-left: auto;
+}
+.poster-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  gap: 12px 14px;
+  width: 100%;
+  box-sizing: border-box;
+}
+.poster-card-item {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.poster-thumb {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  border-radius: 12px;
+  background: rgba(128,128,128,0.12);
+  border: 1px solid var(--mpt-w-008);
+  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.poster-card-item:hover .poster-thumb {
+  transform: translateY(-2px);
+  border-color: var(--mpt-w-016);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.32);
+}
+.poster-card-item.is-today .poster-thumb {
+  border-color: rgba(56, 189, 248, 0.78);
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.42), 0 8px 22px rgba(37, 99, 235, 0.24);
+}
+.poster-info {
+  padding: 7px 2px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.poster-line2--split {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+}
+.poster-line2-when {
+  color: var(--mpt-text-2);
+  flex-shrink: 0;
+}
+.poster-star {
+  color: var(--mpt-gold);
+  font-weight: 600;
+}
+.poster-badge-today {
+  position: absolute; top: 6px; left: 6px; z-index: 3; pointer-events: none;
+  padding: 1.5px 7px; border-radius: 6px;
+  font-size: 10.5px; font-weight: 700; line-height: 1.35;
+  background: rgba(37, 99, 235, 0.85); border: 1px solid rgba(147, 197, 253, 0.35);
+  backdrop-filter: blur(6px); color: #ffffff;
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.35);
+}
+/* 2.4.96：电影标识（只电影，左上角小胶囊，与今日蓝标同尺寸，不与右上状态标冲突）。2.6.41 哥哥定黑色系（半透明黑底+白字，压海报不抢眼）。 */
+.poster-badge-movie {
+  position: absolute; top: 6px; left: 6px; z-index: 3; pointer-events: none;
+  padding: 1.5px 7px; border-radius: 6px;
+  font-size: 10.5px; font-weight: 700; line-height: 1.35;
+  background: rgba(17, 17, 20, 0.78); border: 1px solid rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(6px); color: #f5f5f7;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+/* 2.4.97（老板 01:37）：未入库明显标识——左下橙色实心角标，白字加粗，扫一眼能认出。 */
+.poster-badge-unobtained {
+  position: absolute; bottom: 10px; left: 6px; z-index: 3; pointer-events: none;
+  padding: 3px 9px; border-radius: 999px;
+  font-size: 11.5px; font-weight: 800; line-height: 1.35; letter-spacing: 0.5px;
+  background: #ea580c; color: #ffffff;
+  box-shadow: 0 2px 10px rgba(234, 88, 12, 0.55);
+}
+.poster-fade {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 48px;
+  background: linear-gradient(to bottom, transparent, rgba(0,0,0,0.42));
+  z-index: 1; pointer-events: none;
+}
+.poster-fold-more {
+  display: flex;
+  justify-content: center;
+  margin-top: 12px;
+}
+.poster-fold-btn {
+  padding: 5px 16px;
+  border-radius: 999px;
+  border: 1px solid var(--mpt-w-014);
+  background: var(--mpt-w-003);
+  color: var(--mpt-text-2);
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.poster-fold-btn:hover {
+  background: var(--mpt-w-008);
+  border-color: rgba(167, 139, 250, 0.45);
+  color: var(--mpt-text-1);
+}
+.poster-title {
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  color: var(--mpt-text-1);
+}
+.poster-line2 {
+  font-size: 12.5px; color: var(--mpt-text-2c);
+  line-height: 1.45; white-space: normal; overflow: visible; overflow-wrap: anywhere;
+}
+.poster-line3 {
+  font-size: 11px; color: var(--mpt-text-4);
+  line-height: 1.45; white-space: normal; overflow: visible; overflow-wrap: anywhere;
+  padding-bottom: 2px;
+}
+.poster-clear {
+  appearance: none; border: 0; background: transparent; cursor: pointer;
+  color: var(--mpt-blue); font-size: 13px; padding: 2px 4px;
+}
+@media (max-width: 600px) {
+.poster-grid { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 14px 10px;
+}
+.poster-filters { flex-wrap: nowrap; max-width: none;
+}
+.poster-line2, .poster-line3 { white-space: normal; overflow: visible; text-overflow: clip; font-size: 11px; line-height: 1.45;
+}
+.poster-group-note { display: none;
+}
+}
+
+/* 备份 v252 全局样式（AppPage-v252.css:399-476, 827-838）：转存记录折叠横条与总表、窄屏原因双标签，非 scoped，照原样保留。 */
+/* 筛选区药丸分三类（2.4.13，用户批准）：① “全部” 13px 字 / 字重 600；② 内容药丸 12px 字 / 左右 10px；③ 重置 12px 字。
+   2.4.14 第 3 项：未选中改回白色（2.4.13 的统一紫描边撤销；:color 只在选中时 primary，来源行子项未选中恢复 dim 内联色）；
+   三行药丸容器垂直居中（align-center）。尺寸与间距（gap 10px）不变。
+   2.4.26（U-M5）：删掉三类药丸的高度覆盖（原 28px/32px !important，与 AppPage 480px 窄屏 36px 下限打架），
+   高度跟随全站（窄屏 36px）；只留内边距/字号/字重。 */
+.mpttd-page .rec-filter-btn.v-btn--size-small {
+  padding: 0 10px !important;
+  font-size: 12px !important;
+}
+.mpttd-page .rec-filter-btn.rec-filter-all.v-btn--size-small {
+  padding: 0 12px !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+}
+.mpttd-page .rec-filter-btn.rec-filter-reset.v-btn--size-small {
+  font-size: 12px !important;
+}
+/* 2.4.96（老板 01:08）：搜索框统一 32px，与洗版候选表/海报墙同款（999 圆角、13px、16px 图标）。 */
+/* 2.6.39 哥哥澄清：搜索框位置不变，只对齐大小——与一键洗版/补全
+   （.plan-search）、订阅中心（.poster-search）同宽 200px
+   （flex 0 1 200px + max-width 200px）、同高 32px、同圆角 999、
+   同字号 13px、同 16px 图标，声明与 .plan-search 逐项一致。 */
+.mpttd-page .rec-search { flex: 0 0 200px; width: 200px; min-width: 200px; max-width: 200px;
+} /* 2.6.41 哥哥定与一键洗版 .plan-search 同长 200px，flex 不收缩防筛选行拥挤时被挤短（位置不变，行满时整组换行仍右对齐） */
+.mpttd-page .rec-search .v-field { height: 32px; min-height: 32px; font-size: 13px; border-radius: 999px; background: transparent;
+}
+.mpttd-page .rec-search .v-field__input { min-height: 32px; padding-top: 0; padding-bottom: 0; font-size: 13px;
+}
+.mpttd-page .rec-search .v-field__outline { color: var(--mpt-w-016);
+}
+.mpttd-page .rec-search .v-field--focused .v-field__outline { color: rgb(var(--v-theme-primary));
+}
+.mpttd-page .rec-search .v-field__prepend-inner .v-icon, .mpttd-page .rec-search .v-field__clearable .v-icon { font-size: 16px;
+}
+/* 2.6.38 双排序一键切换（2.6.39 移至卡片标题行右侧，原 115 计数位）：分段胶囊，
+   高度与搜索框/筛选钮同排对齐（32px 外框、999 圆角）。 */
+.rec-sort-toggle { display: inline-flex; align-items: center; gap: 2px; height: 32px; padding: 2px; border: 1px solid var(--mpt-w-016); border-radius: 999px; flex: 0 0 auto; box-sizing: border-box;
+}
+.rec-sort-toggle button { appearance: none; border: 0; background: transparent; color: var(--mpt-text-3); font-size: 12px; line-height: 1; height: 26px; padding: 0 10px; border-radius: 999px; cursor: pointer; white-space: nowrap; transition: background 0.15s ease, color 0.15s ease;
+}
+.rec-sort-toggle button:hover { color: var(--mpt-text-1);
+}
+.rec-sort-toggle button.active { background: #7c3aed; color: #ffffff; font-weight: 600; box-shadow: 0 4px 14px rgba(124, 58, 237, 0.35);
+}
+.fold-box {
+  width: 100%;
+  border: 1px solid var(--mpt-w-008);
+  border-radius: 11px;
+  overflow: hidden;
+  background: var(--mpt-w-0016);
+}
+.fold-summary {
+  padding: 11px 16px;
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--mpt-gold);
+  background: var(--mpt-w-002);
+  transition: background 0.16s ease;
+}
+.fold-summary::-webkit-details-marker {
+  display: none;
+}
+.fold-summary:hover {
+  background: var(--mpt-w-0045);
+}
+/* 2.4.26（U-M3/U-M4）：键盘焦点必须可见——折叠头与总表横条聚焦时用 primary 紫描边。 */
+.fold-summary:focus-visible {
+  outline: 2px solid rgb(var(--v-theme-primary));
+  outline-offset: 2px;
+}
+.rec-table-summary:focus-visible {
+  outline: 2px solid rgb(var(--v-theme-primary));
+  outline-offset: 2px;
+}
+.rec-table-box {
+  width: 100%;
+  margin-top: 14px;
+  border: 1px solid var(--mpt-w-008);
+  border-radius: 11px;
+  overflow: hidden;
+  background: var(--mpt-w-0016);
+}
+.rec-table-summary {
+  flex-wrap: wrap;
+  row-gap: 8px;
+  padding: 11px 16px;
+  font-weight: 600;
+  font-size: 15px;
+  color: var(--mpt-gold);
+  background: var(--mpt-w-0022);
+  cursor: pointer;
+  user-select: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  transition: background 0.16s ease;
+}
+.rec-table-summary:hover {
+  background: var(--mpt-w-0045);
+}
+.rec-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+/* table-layout 只对真正的 <table> 生效：v-table 外层 div 上的声明不起作用，
+   须写到 wrapper 里的 table 上，否则 auto 布局下行数一多、长内容就把列撑宽 */
+.rec-table .v-table__wrapper table {
+  table-layout: fixed;
+  width: 100%;
+}
+/* v-table 迁移后：保持透明底，透出 .rec-table-box 的底色，与其余 v-table 视觉一致 */
+.rec-table.v-table,
+.rec-table .v-table__wrapper {
+  background: transparent;
+}
+.rec-table thead th {
+  color: var(--mpt-text-3);
+  background: var(--mpt-w-0018);
+}
+.rec-table tbody tr:hover {
+  background: var(--mpt-w-0025);
+}
+.rec-table td,
+.rec-table th {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* ---- 窄屏双标签默认态（桌面）：原因只显示短版，「最新记录（续）」不变 ---- */
+.rec-reason-full { display: none;
+}
+.mpt-latest-t2 { display: none;
+}
+
+/* 备份 v252 全局样式（AppPage-v252.css:274-397）：详情页与分集墙，非 scoped，照原样保留。 */
+.detail-header-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 20px;
+  background: var(--mpt-w-0022);
+  border-bottom: 1px solid var(--mpt-w-007);
+}
+.detail-poster {
+  position: relative;
+  width: 100%;
+  max-width: 176px;
+  aspect-ratio: 2 / 3;
+  border-radius: 12px;
+  overflow: hidden;
+  background: rgba(128, 128, 128, 0.12);
+  border: 1px solid var(--mpt-w-01);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+  margin: 0 auto;
+}
+.detail-meta-strip {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--mpt-w-0028);
+  border: 1px solid var(--mpt-w-006);
+  font-size: 13px;
+  color: var(--mpt-text-2);
+}
+.season-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--mpt-w-003);
+  border: 1px solid var(--mpt-w-007);
+}
+.poster-badge-tl {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  background: rgba(15, 23, 42, 0.75);
+  backdrop-filter: blur(6px);
+  color: rgba(248, 250, 252, 0.94);
+  z-index: 2;
+  pointer-events: none;
+}
+.poster-badge-tr {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  backdrop-filter: blur(6px);
+  z-index: 2;
+  pointer-events: none;
+}
+.poster-badge-bl {
+  position: absolute;
+  bottom: 6px;
+  left: 6px;
+  padding: 2px 5px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  background: rgba(15, 23, 42, 0.78);
+  backdrop-filter: blur(4px);
+  color: rgba(248, 250, 252, 0.92);
+  z-index: 2;
+}
+.poster-badge-br {
+  position: absolute;
+  bottom: 6px;
+  right: 6px;
+  padding: 2px 5px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  background: rgba(15, 23, 42, 0.78);
+  backdrop-filter: blur(4px);
+  color: rgba(248, 250, 252, 0.92);
+  z-index: 2;
+}
+.ep-wall {
+  width: 100%;
+  border: 1px solid var(--mpt-w-008);
+  border-radius: 11px;
+  padding: 14px 16px;
+  background: var(--mpt-w-0016);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+/* 分集墙分段进度条（2.4.14，代替统计药丸行）：绿=已入库、橙=缺集、灰虚线=未播，颜色与图例/范围药丸同色系；段内数字为该段集数。 */
+.ep-bar {
+  display: flex;
+  width: 100%;
+  height: 18px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(128, 128, 128, 0.12);
+}
+.ep-bar-seg {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  flex: none;
+}
+.ep-bar-seg-have {
+  background: rgba(16, 185, 129, 0.85);
+  color: #fff;
+}
+.ep-bar-seg-miss {
+  background: rgba(245, 158, 11, 0.9);
+  color: #fff;
+}
+.ep-bar-seg-unaired {
+  background: rgba(128, 128, 128, 0.06);
+  border: 1px dashed rgba(128, 128, 128, 0.35);
+  box-sizing: border-box;
+  color: rgba(156, 163, 175, 0.9);
+}
+.ep-tile {
+  padding: 6px 12px;
+  border-radius: 8px;
+  text-align: center;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: transform 0.14s ease, filter 0.14s ease;
+}
+.ep-tile:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.08);
+}
+
+.gapfill-card[data-v-5c41fd78] { border-radius: 14px !important; overflow: hidden; background: var(--mpt-w-0016) !important; border: 1px solid var(--mpt-w-008) !important;
+}
+.gapfill-header[data-v-5c41fd78] { padding: 13px 20px !important; min-height: 52px; cursor: pointer; user-select: none; background: var(--mpt-w-0022); transition: background 0.16s ease;
+}
+.gapfill-header[data-v-5c41fd78]:hover { background: var(--mpt-w-0045);
+}
+.gapfill-title[data-v-5c41fd78] { font-size: 16px; font-weight: 600; color: var(--mpt-text-1); letter-spacing: 0.01em;
+}
+.gapfill-table-wrap[data-v-5c41fd78] { max-height: 560px; overflow-y: auto; border: 1px solid var(--mpt-w-007); border-radius: 10px; background: var(--mpt-w-001);
+}
+.gapfill-table[data-v-5c41fd78] { background: transparent !important; font-variant-numeric: tabular-nums;
+}
+.gapfill-summary[data-v-5c41fd78] { font-variant-numeric: tabular-nums;
+}
+.gapfill-table table[data-v-5c41fd78] { table-layout: fixed; width: 100%; border-collapse: collapse;
+}
+.gapfill-table thead th[data-v-5c41fd78] { height: 40px !important; padding: 0 12px !important; font-size: 12.5px !important; font-weight: 600 !important; color: var(--mpt-text-3) !important; background: #1b1e27 !important; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.32); position: sticky; top: 0; z-index: 2; border-bottom: 1px solid var(--mpt-w-008) !important;
+}
+html[data-glass-color-scheme="light"] { background: #f5f6f8 !important; box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
+}
+.gapfill-table tbody td[data-v-5c41fd78] { vertical-align: middle; overflow: hidden; padding: 10px 12px !important; height: auto !important; border-bottom: 1px solid var(--mpt-w-005) !important;
+}
+.gapfill-table tbody tr:last-child td[data-v-5c41fd78] { border-bottom: none !important;
+}
+.gapfill-table tbody tr[data-v-5c41fd78]:hover { background: var(--mpt-w-0025);
+}
+.gapfill-name-row[data-v-5c41fd78] { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-width: 0;
+}
+.gapfill-name-text[data-v-5c41fd78] { font-size: 13px; font-weight: 600; color: var(--mpt-text-1); white-space: normal; word-break: break-word; min-width: 0;
+}
+.gapfill-pack-chip[data-v-5c41fd78] { flex-shrink: 0; margin-left: auto;
+}
+.filter-pill[data-v-5c41fd78] { padding: 0 6px !important; min-width: 0 !important; letter-spacing: 0 !important;
+}
+/* 2.4.79（老板 06:48）：筛选胶囊随洗版排除开关变色。未开启排除=白框白字，
+   已开启=紫框紫字；同 lib-pill 口径用 !important 压 MP 主题 .v-btn__content。
+   2.4.81（老板 07:37）：开启态不写自定义紫，与后面批量胶囊同走 MP 主题
+   primary 紫，筛选与批量紫色统一。 */
+.wash-filter-pill--off[data-v-5c41fd78] { color: var(--mpt-text-1b) !important; border-color: rgba(var(--v-theme-on-surface), 0.32) !important;
+}
+.wash-filter-pill--off[data-v-5c41fd78] .v-btn__content, .wash-filter-pill--off[data-v-5c41fd78] .v-icon { color: var(--mpt-text-1b) !important;
+}
+/* 2.4.96（老板 01:08）：搜索框统一 32px（原 26px 太扁），与海报墙/转存记录同款。 */
+.plan-search[data-v-5c41fd78] { flex: 0 1 200px; max-width: 200px;
+}
+.plan-search[data-v-5c41fd78] .v-field { height: 32px; min-height: 32px; font-size: 13px; border-radius: 999px; background: transparent;
+}
+.plan-search[data-v-5c41fd78] .v-field__input { min-height: 32px; padding-top: 0; padding-bottom: 0; font-size: 13px;
+}
+.plan-search[data-v-5c41fd78] .v-field__outline { color: var(--mpt-w-016);
+}
+.plan-search[data-v-5c41fd78] .v-field--focused .v-field__outline { color: rgb(var(--v-theme-primary));
+}
+.plan-search[data-v-5c41fd78] .v-field__prepend-inner .v-icon, .plan-search[data-v-5c41fd78] .v-field__clearable .v-icon { font-size: 16px;
+}
+.plan-toolbar[data-v-5c41fd78] { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px;
+}
+/* 2.4.73（老板 04:20）：媒体库胶囊未选白色。内联 color 压不住 MP 主题给
+   .v-btn__content 的紫色，须同 qc-pill 口径用类 + !important 压内容层。 */
+.lib-pill[data-v-5c41fd78]:not(.lib-pill--on) { color: var(--mpt-text-1b) !important; border-color: rgba(var(--v-theme-on-surface), 0.32) !important;
+}
+.lib-pill[data-v-5c41fd78]:not(.lib-pill--on) .v-btn__content { color: var(--mpt-text-1b) !important;
+}
+/* 2.4.73（老板 04:21）：媒体库胶囊紧凑，一行显示完整不换行。 */
+/* 2.4.74（老板 04:47）：胶囊一行显示不了，取消紧凑一行，允许第二行。 */
+.lib-toolbar[data-v-5c41fd78] { flex-wrap: nowrap !important; align-items: flex-start !important; gap: 6px !important;
+}
+/* 2.4.74（老板 04:39）：媒体库胶囊左右内边距收紧，边框和字距离小一点。 */
+.lib-pill[data-v-5c41fd78] { flex-shrink: 0; min-width: 0 !important; min-height: 24px !important; height: 24px !important; padding: 0 5px !important; font-size: 11.5px !important; letter-spacing: 0 !important;
+}
+.plan-toolbar-label[data-v-5c41fd78] { font-size: 12.5px; color: var(--mpt-text-3); margin-right: 2px; white-space: nowrap;
+}
+.plan-toolbar-divider[data-v-5c41fd78] { width: 1px; height: 20px; margin: 0 4px; background: var(--mpt-w-014);
+}
+.gapfill-footer[data-v-5c41fd78] { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 20px; border-top: 1px solid var(--mpt-w-007); background: var(--mpt-w-0015);
+}
+
+/* AppPage 全局样式 —— 逐字取自备份 AppPage-v252.css 中未带 scope 的部分
+   （css-fragments/global.css：第 1–71 行页面/卡片/标题栏，第 422–650 行日志区与快捷配置；
+   设计令牌 :root/dark/light 块已在 styles/theme.css，此处不重复；
+   PosterWall / ShowDetail / RecordsCard 各自的全局规则已在各自 .vue 里，此处不重复；
+   .rec-reason-full / .mpt-latest-t2 的桌面默认态已在 RecordsCard.vue，此处不重复；
+   480px 媒体查询整块取自 data-v-95330a85 片段（原带 [data-v-95330a85] 的 .gapfill-header
+   已去 scope 后缀——新构建的 scope 哈希不会复现，写成普通 .gapfill-header 仍只匹配
+   GapfillCard 的唯一头部；其余规则本来就是全局的）；
+   .flow-desk/.flow-mob 原是联动规则 <details> 里一个 \3c style> 元素的内容，此处移到全局样式，
+   渲染效果相同（本就是全局规则）。 */
+/* 一键补全缺集候选表卡片 */
+/* 全局共享样式（AppPage & Page 通用） */
+.mpttd-page {
+  width: 100%;
+}
+.mpttd-page .v-table td {
+  font-variant-numeric: tabular-nums;
+}
+.plugin-card {
+  width: 100%;
+  max-width: 100%;
+  flex: 1 1 100%;
+  border-radius: 14px !important;
+  overflow: hidden;
+  background: var(--mpt-w-0016) !important;
+  border: 1px solid var(--mpt-w-008) !important;
+}
+.plugin-card > .v-card-title {
+  padding: 13px 20px !important;
+  min-height: 52px;
+  background: var(--mpt-w-0022);
+  border-bottom: 1px solid var(--mpt-w-006);
+}
+.plugin-card > .v-card-text {
+  padding: 16px 20px !important;
+}
+.card-title-icon {
+  color: var(--mpt-text-3) !important;
+}
+.card-title-text {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--mpt-text-1);
+  letter-spacing: 0.01em;
+}
+.site-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 16px 20px;
+  background: linear-gradient(90deg, rgba(251, 191, 36, 0.08) 0%, var(--mpt-w-002) 55%, rgba(192, 132, 252, 0.05) 100%);
+  border-bottom: 1px solid var(--mpt-w-008);
+}
+.site-logo {
+  width: 38px;
+  height: 38px;
+  background: rgba(251, 191, 36, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.28);
+}
+.version-badge {
+  font-size: 11px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--mpt-w-008);
+  color: var(--mpt-text-2c);
+  font-weight: 500;
+}
+.hdr-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+}
+.hdr-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.last-status-row {
+  background: var(--mpt-w-0024);
+  border: 1px solid var(--mpt-w-007);
+}
+/* 2.4.26（F-S8）：“共 N 集”统一样式（RecordsCard 卡片与 ShowDetail 表格共用），透明度 0.65。 */
+.mpt-ep-total {
+  opacity: 0.65;
+}
+
+/* ---- 运行日志筛选栏（v2.2.75 重排：筛选组在左、操作组在右，不再挤在一起） ---- */
+.log-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
+  padding: 14px 16px;
+  border: 1px solid var(--mpt-w-008);
+  border-radius: 12px;
+  background: var(--mpt-w-0025);
+}
+.log-filter-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  flex: 1 1 520px;
+  min-width: 0;
+}
+.log-filter-item { flex: 0 0 auto;
+}
+.log-filter-group .log-filter-select { flex: 3 1 0; min-width: 0;
+}
+.log-filter-group .log-filter-keyword { flex: 4 1 0; min-width: 0;
+}
+.log-filter-actions {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+.log-refresh-btn { min-width: 104px; letter-spacing: 0.02em;
+}
+@media (max-width: 900px) {
+.log-filter-bar { padding: 12px; gap: 12px;
+}
+.log-filter-group { flex: 1 1 100%; gap: 10px;
+}
+.log-filter-group .log-filter-select { flex: 1 1 105px; width: auto; max-width: none;
+}
+.log-filter-group .log-filter-keyword { flex: 1 1 100%; max-width: none;
+}
+.log-filter-actions { flex: 1 1 100%; justify-content: space-between; margin-left: 0;
+}
+}
+
+/* ---- 运行日志列表（v2.3.19 学 TTD 日志中心：时间 / 来源徽标 / 级别药丸 / 消息） ---- */
+.log-list {
+  /* 贴底：按视口高度自适应，保证日志卡片一直延伸到页面底部，不留空白 */
+  height: calc(100vh - 360px);
+  min-height: 660px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  border: 1px solid var(--mpt-w-008);
+  border-radius: 10px;
+  background: var(--mpt-w-0016);
+}
+.log-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--mpt-w-006);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.log-row:hover { background: var(--mpt-w-005);
+}
+
+/* 级别标签：描边药丸（学 TTD 日志中心），细边框 + 淡底 */
+/* 2.4.15：宽度 60px→68px，WARNING 七个字母左右留白宽松些（全部级别共用，列对齐不变）。 */
+.log-lv {
+  flex: 0 0 auto;
+  width: 68px;
+  text-align: center;
+  padding: 1px 0;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.7;
+  white-space: nowrap;
+}
+.log-lv-info    { color: #38bdf8; border-color: rgba(56, 189, 248, 0.45); background: rgba(56, 189, 248, 0.07);
+}
+.log-lv-warning { color: #fbbf24; border-color: rgba(251, 191, 36, 0.45); background: rgba(251, 191, 36, 0.07);
+}
+.log-lv-error,
+.log-lv-critical { color: #f87171; border-color: rgba(248, 113, 113, 0.5); background: rgba(248, 113, 113, 0.08);
+}
+.log-lv-debug   { color: #94a3b8; border-color: rgba(148, 163, 184, 0.45); background: rgba(148, 163, 184, 0.07);
+}
+.log-lv-unknown { color: var(--mpt-text-3); border-color: var(--mpt-w-008); background: var(--mpt-w-006);
+}
+/* 浅色模式：级别标签改用深色字，否则浅色字压浅底对比不足 */
+html[data-glass-color-scheme="light"] .log-lv-info { color: #0369a1; border-color: rgba(3, 105, 161, 0.4); background: rgba(3, 105, 161, 0.06);
+}
+html[data-glass-color-scheme="light"] .log-lv-warning { color: #92400e; border-color: rgba(180, 83, 9, 0.4); background: rgba(180, 83, 9, 0.06);
+}
+html[data-glass-color-scheme="light"] .log-lv-error,
+html[data-glass-color-scheme="light"] .log-lv-critical { color: #b91c1c; border-color: rgba(185, 28, 28, 0.4); background: rgba(185, 28, 28, 0.06);
+}
+html[data-glass-color-scheme="light"] .log-lv-debug { color: #475569; border-color: rgba(71, 85, 105, 0.4); background: rgba(71, 85, 105, 0.06);
+}
+.log-ts  { flex: 0 0 auto; width: 76px; color: var(--mpt-text-3); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+/* 2.4.26（U-S3）：点时间展开完整时间戳时取消 76px 定宽。 */
+.log-ts-open { width: auto;
+}
+/* 来源徽标：按模块名哈希取色（学 TTD 日志中心），同名同色 */
+/* v2.3.20：来源列定宽 150px（用户 2026-12-10 反馈：徽标宽窄不一，级别和消息对不齐），文字居中，超长省略 */
+.log-src { flex: 0 0 150px; width: 150px; padding: 1px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; line-height: 1.7; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.log-src-c0 { color: #c4b5fd; background: rgba(167, 139, 250, 0.15);
+}
+.log-src-c1 { color: #93c5fd; background: rgba(96, 165, 250, 0.15);
+}
+.log-src-c2 { color: #67e8f9; background: rgba(34, 211, 238, 0.13);
+}
+.log-src-c3 { color: #86efac; background: rgba(74, 222, 128, 0.13);
+}
+.log-src-c4 { color: #fcd34d; background: rgba(251, 191, 36, 0.13);
+}
+.log-src-c5 { color: #f9a8d4; background: rgba(244, 114, 182, 0.14);
+}
+.log-src-cx { color: var(--mpt-text-3); background: var(--mpt-w-006);
+}
+html[data-glass-color-scheme="light"] .log-src-c0 { color: #6d28d9; background: rgba(109, 40, 217, 0.1);
+}
+html[data-glass-color-scheme="light"] .log-src-c1 { color: #1d4ed8; background: rgba(29, 78, 216, 0.1);
+}
+html[data-glass-color-scheme="light"] .log-src-c2 { color: #0e7490; background: rgba(14, 116, 144, 0.1);
+}
+html[data-glass-color-scheme="light"] .log-src-c3 { color: #15803d; background: rgba(21, 128, 61, 0.1);
+}
+html[data-glass-color-scheme="light"] .log-src-c4 { color: #a16207; background: rgba(161, 98, 7, 0.1);
+}
+html[data-glass-color-scheme="light"] .log-src-c5 { color: #be185d; background: rgba(190, 24, 93, 0.1);
+}
+/* 消息完整显示：自动换行，不再截断成一行 */
+.log-msg { flex: 1 1 auto; min-width: 0; color: var(--mpt-text-1);
+           white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere;
+}
+@media (max-width: 900px) {
+.log-list { height: auto; min-height: 520px; max-height: 70vh;
+}
+.log-row { flex-wrap: wrap; gap: 6px 10px;
+}
+.log-ts { width: auto;
+}
+.log-src { flex-basis: 120px; width: 120px;
+}
+.log-msg { flex: 1 1 100%;
+}
+}
+
+/* ---- 快捷配置药丸（v2.2.96 统一四行样式）---- */
+.qc-pill {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  font-size: 12.5px !important;
+  line-height: 1 !important;
+  letter-spacing: 0.02em;
+  padding: 7px 15px !important;
+  min-width: 0 !important;
+  height: auto !important;
+  border-radius: 999px !important;
+  /* 未选中态 = outlined：透明底、有淡描边、muted 文字，保持低调 */
+  border: 1px solid rgba(var(--v-theme-on-surface), 0.28) !important;
+  background: transparent !important;
+  color: var(--mpt-text-1b) !important;
+  font-weight: 400 !important;
+  text-transform: none !important;
+  cursor: pointer;
+  user-select: none;
+  opacity: 0.5;
+  transition: background-color .16s ease, border-color .16s ease,
+              color .16s ease, box-shadow .16s ease, opacity .16s ease;
+}
+.qc-pill:hover {
+  background: rgba(var(--v-theme-on-surface), 0.07) !important;
+  opacity: 1;
+}
+.qc-pill:active {
+  transform: scale(0.97);
+}
+/* v-btn 的 outlined variant 未选中态强制压回浅色（开/关与上限按钮是 v-btn） */
+.qc-pill:not(.qc-pill--on) .v-btn__content {
+  color: var(--mpt-text-1b) !important;
+}
+/* 选中态 = outlined：透明底、primary 紫描边、primary 紫字、字重 600（2.4.13，用户要求快捷配置改空心） */
+.qc-pill--on {
+  border-color: rgb(var(--v-theme-primary)) !important;
+  background: transparent !important;
+  color: rgb(var(--v-theme-primary)) !important;
+  font-weight: 600 !important;
+  opacity: 1;
+  box-shadow: none;
+}
+.qc-pill--on:hover {
+  background: rgba(var(--v-theme-primary), 0.08) !important;
+  opacity: 1;
+}
+.qc-pill--on .v-btn__content {
+  color: rgb(var(--v-theme-primary)) !important;
+}
+.qc-pill--off {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+.qc-pill--off:hover {
+  background: transparent !important;
+  opacity: 0.3;
+}
+.qc-note {
+  font-size: 12px;
+  line-height: 1.6;
+  color: rgb(var(--v-theme-on-surface));
+  opacity: 0.55;
+  margin-top: 12px;
+}
+
+/* 只读药丸（TTD 侧值，不可点）：底色/描边与 outlined 未选中态对齐 */
+.qc-pill--ro {
+  border-color: rgba(var(--v-theme-on-surface), 0.28) !important;
+  background: transparent !important;
+  color: rgb(var(--v-theme-on-surface)) !important;
+  font-weight: 600 !important;
+  cursor: default !important;
+}
+.qc-pill--ro:hover {
+  background: transparent !important;
+}
+
+/* ---- 快捷配置表格（v2.2.99：改用与右侧后台任务完全相同的 Vuetify v-table；行高/底色/表头/分隔线由框架统一，旧原生表格规则已删除）---- */
+/* 左表 v-table 单元格内容样式（字号/颜色/不换行）；行高、内边距、底色、表头样式由 v-table（density="compact"）提供，与右侧一致 */
+/* 2.4.63（老板 01:19-01:21）：快捷配置表不横滚；说明短句右对齐、悬浮看详情，
+   可选项在列内换行，右边不再参差或截断。 */
+.qc-vtable .v-table__wrapper { overflow-x: hidden !important;
+}
+.qc-vtable table { width: 100%; min-width: 0; table-layout: fixed;
+}
+.qc-td-name { font-weight: 400; white-space: nowrap; color: var(--mpt-text-1b);
+}
+.qc-td-opts { white-space: normal;
+}
+.qc-td-opts--single { white-space: nowrap;
+}
+.qc-td-opts--single > * { margin: 2px 4px 2px 0;
+}
+.qc-td-opts--single .qc-pill { padding: 4px 8px !important; font-size: 12.5px !important;
+}
+.qc-td-opts > * { margin: 2px 6px 2px 0; vertical-align: middle;
+}
+.qc-td-opts > *:last-child { margin-right: 0;
+}
+.qc-td-note { width: 132px; padding: 0 16px 0 6px !important; text-align: right; font-size: 12px; opacity: 0.58; white-space: nowrap;
+}
+.bg-runtime-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.bg-runtime-cell {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--mpt-w-0025);
+  border: 1px solid var(--mpt-w-007);
+  font-size: 12.5px;
+}
+.bg-runtime-lab { color: var(--mpt-text-3); white-space: nowrap;
+}
+.bg-runtime-val { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+/* 2.4.26（U-S6）：浅色下说明文字透明度提到 0.65（对比度约 3.4:1 → 达标）；深色下 0.5 白字等效已够，不动。 */
+html[data-glass-color-scheme="light"] .qc-note,
+html[data-glass-color-scheme="light"] .qc-td-note {
+  opacity: 0.65;
+}
+/* 表格内药丸：字号与单元格一致 14px */
+.qc-vtable .qc-pill {
+  font-size: 13.5px !important;
+  padding: 5px 11px !important;
+  min-height: 28px;
+}
+.qc-vtable .qc-pill--ro { font-size: 14px !important;
+}
+
+/* ---- 窄屏双标签默认态（桌面）：原因只显示短版，「最新记录（续）」不变 ---- */
+@media (max-width: 480px) {
+  /* --- 卡片留白收窄，给表格多留一点宽度 --- */
+.plugin-card > .v-card-text { padding: 12px 14px !important;
+}
+.site-header { padding: 12px 16px; gap: 10px;
+}
+.gapfill-header { padding: 12px 14px !important;
+}
+
+  /* --- 触点尺寸：small 提到 36px、x-small 提到 32px（HIG 方向） --- */
+.mpttd-page .v-btn--size-small { min-height: 36px;
+}
+  /* 2.4.26（U-S8）：顶栏主按钮手机端提到 40px（后出规则，同特异度覆盖上一条的 36px）。 */
+.site-header .v-btn--size-small { min-height: 40px;
+}
+.mpttd-page .v-btn--size-x-small { min-height: 32px; height: auto !important;
+}
+.gapfill-table td button:not(.v-btn) { display: inline-flex; align-items: center; min-height: 32px; padding: 4px 10px !important;
+}
+.qc-pill { min-height: 36px;
+}
+.qc-vtable .qc-pill { min-height: 36px;
+}
+.qc-td-opts--single { white-space: normal;
+}
+.bg-runtime-grid { grid-template-columns: 1fr;
+}
+
+  /* --- 转存记录总表：表定宽 640px 横向滚动，时间列定宽 96px（MM-DD HH:mm 不截断） --- */
+.rec-table table { min-width: 640px;
+}
+.rec-table:not(.rec-table-main) th:nth-child(2),
+  .rec-table-main th:nth-child(1) { width: 96px !important;
+}
+  /* --- 总表另：无 ID 列，表放宽到 680px，原因列至少 160px（全文约 4 行读完） --- */
+.rec-table-main table { min-width: 680px;
+}
+.rec-table-main th:nth-child(7) { min-width: 160px;
+}
+
+  /* --- 候选表（fixed 布局）：表定宽 600px 横向滚动，96px 选择按钮不再被夹 --- */
+.gapfill-table table { min-width: 600px;
+}
+  /* --- 候选表汇总：改 2 列堆叠 --- */
+.gapfill-summary { grid-template-columns: 1fr 1fr !important; gap: 4px 12px;
+}
+.gapfill-summary > div { font-size: 13px !important;
+}
+
+  /* --- 未联动清单：表定宽 600px 横向滚动 --- */
+.unlinked-table { overflow-x: auto;
+}
+.unlinked-table table { min-width: 600px;
+}
+
+  /* --- 后台任务表：实测自然宽度已够用（476px，周期/操作列均完整），不设 min-width 避免多滚 --- */
+
+  /* --- 快捷配置表：隐藏说明列，可选项药丸允许换行 --- */
+.qc-vtable th:nth-child(3), .qc-vtable td:nth-child(3) { display: none;
+}
+.qc-vtable .qc-td-opts { white-space: normal;
+}
+
+  /* --- 原因全文：窄屏显示完整原因（短版隐藏），居中换行 --- */
+.rec-reason-short { display: none;
+}
+.rec-reason-full { display: inline; white-space: pre-line; overflow-wrap: break-word;
+}
+.rec-table td.rec-reason-td { text-align: center;
+}
+
+  /* --- 「最新记录（续）」窄屏改「最新记录 2/2」 --- */
+.mpt-latest-t1 { display: none;
+}
+.mpt-latest-t2 { display: inline;
+}
+}
+.flow-desk { display: block;
+}
+.mpt-flow-svg { width: 100%; overflow-x: auto;
+}
+.mpt-flow-svg svg { width: 100%; height: auto; display: block;
+}
+.flow-mob { display: none;
+}
+@media (max-width: 960px) {
+.flow-desk { display: none;
+}
+.flow-mob { display: block;
+}
+}

@@ -137,9 +137,12 @@ class NotificationRenderer:
     @staticmethod
     def _build_body(payload: Dict[str, Any]) -> str:
         """统一字段顺序，唯一首空行，电影绝不输出集数。"""
+        # 2.6.79 哥哥定顺序：季集→质量→大小→洗版→评分→类型→
+        # 小组→分类→时间→TMDB→来源→折叠，下载/入库/网盘同口径；
+        # 本渲染器无评分/类型字段时小组、分类仍在质量/大小/洗版
+        # 之后、时间之前，不输出站点行（来源里已有）。
         lines: List[str] = [""]
         at_str = str(payload.get("at") or datetime.now().strftime("%Y-%m-%d %H:%M")).strip()
-        lines.append(f"🕐 时间：{at_str}")
 
         is_movie = str(payload.get("media_type") or "").lower() in ("movie", "电影")
         ep_label = str(payload.get("episode_label") or "").strip()
@@ -148,17 +151,8 @@ class NotificationRenderer:
 
         origin = str(payload.get("origin") or payload.get("source") or "").strip()
         stage = str(payload.get("storage_stage") or "").strip()
-        if origin:
-            st_txt = STAGE_LABELS.get(stage, "")
-            lines.append(f"📡 来源：{origin}（{st_txt}）" if st_txt else f"📡 来源：{origin}")
-
-        category = str(payload.get("category") or "").strip()
-        if category:
-            lines.append(f"📁 分类：{category}")
-
         group = str(payload.get("group") or payload.get("release_group") or "").strip()
-        if group:
-            lines.append(f"👥 小组：{group}")
+        category = str(payload.get("category") or "").strip()
 
         old_q = str(payload.get("old_quality") or "").strip()
         new_q = str(payload.get("quality") or "").strip() or format_quality_text(payload, compact=True)
@@ -179,27 +173,31 @@ class NotificationRenderer:
         if decision_reason:
             lines.append(f"💡 决策：{decision_reason}")
 
+        # 2.6.80：小组、分类在类型（无则洗版）下方，时间在其后，
+        # TMDB→来源→积分，正文中间不留空行。
+        if group:
+            lines.append(f"👥 小组：{group}")
+        if category:
+            lines.append(f"📁 分类：{category}")
+        lines.append(f"🕐 时间：{at_str}")
+
+        detail_msg = str(payload.get("message") or "").strip()
+        if detail_msg:
+            lines.append(f"📌 说明：{detail_msg}")
+
+        _tmdb = str(payload.get("tmdb_id") or payload.get("tmdb") or "").strip()
+        if _tmdb:
+            lines.append(f"🎬 TMDB：{_tmdb}")
+        if origin:
+            st_txt = STAGE_LABELS.get(stage, "")
+            lines.append(f"📡 来源：{origin}（{st_txt}）" if st_txt else f"📡 来源：{origin}")
         if payload.get("show_points") or ("re0" in origin.lower()):
             pts = int(payload.get("points") or 0)
             pts_txt = "0 分（免费）" if pts <= 0 else f"{pts} 分"
             budget_left = payload.get("budget_remaining")
             if budget_left is not None:
                 pts_txt += f" · 今日剩余 {int(budget_left)} 分"
-            lines.append("")
             lines.append(f"🪙 积分：{pts_txt}")
-
-        detail_msg = str(payload.get("message") or "").strip()
-        if detail_msg:
-            lines.append(f"📌 说明：{detail_msg}")
-
-        # 2.6.52 哥哥定：来源在前、时间在后（与整合通知一致）；
-        # 仅时间排在来源之前时互换，已对调不翻转。
-        _ti = next((i for i, x in enumerate(lines)
-                    if x.startswith("🕐 时间：")), None)
-        _si = next((i for i, x in enumerate(lines)
-                    if x.startswith("📡 来源：")), None)
-        if _ti is not None and _si is not None and _ti < _si:
-            lines[_ti], lines[_si] = lines[_si], lines[_ti]
         return "\n".join(lines)
 
     def render_download(self, payload: Dict[str, Any]) -> Dict[str, Any]:

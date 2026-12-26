@@ -99,11 +99,11 @@ class SubscribeAssistantPlus(_PluginBase):
     # 插件名称
     plugin_name = "订阅助手（自用版）"
     # 插件描述
-    plugin_desc = "多场景管理订阅，实现订阅全生命周期管理。"
+    plugin_desc = "管理订阅全生命周期：暂停与恢复、洗版时限、缺集与完结判定。"
     # 插件图标
     plugin_icon = "subscribeassistantplus.png"
     # 插件版本
-    plugin_version = "1.1.0"
+    plugin_version = "1.1.3"
     # v1.1.0（Phase 2A）：识别结果进程内 TTL 缓存（6h）与失败退避冷却（15m），压降 >90% TMDB 外调
     RECOG_CACHE_TTL_SECONDS = 6 * 3600
     RECOG_ERROR_COOLDOWN_SECONDS = 15 * 60
@@ -378,6 +378,9 @@ class SubscribeAssistantPlus(_PluginBase):
             tmdb_info_fn=lambda tmdb_id: self._tmdb_chain.tmdb_info(
                 tmdbid=tmdb_id, mtype=MediaType.TV
             ) if self._tmdb_chain else None,
+            # v1.1.1 膨胀封顶查分集表，冷却期与完结信号同口径
+            tmdb_episodes_fn=lambda *args, **kwargs: self._tmdb_episodes(*args, **kwargs),
+            cooldown_days=cfg.season_cooldown_days,
         )
 
         airing_checker = AiringPauseChecker(
