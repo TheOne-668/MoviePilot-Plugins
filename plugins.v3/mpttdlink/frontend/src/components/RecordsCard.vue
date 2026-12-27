@@ -576,12 +576,13 @@ function dispCat(r) {
 function channelSubAllowed(cat, sub) {
   if (!sub || sub === '过滤') return false
   if (cat === 'all') return true
-  if (cat === 'TTD搜索') return ['观影', 'Re0', '扣积分'].includes(sub)
+  if (cat === 'TTD搜索') return ['观影', 'Re0', '栖影', '扣积分'].includes(sub)
   if (cat === 'MP搜索' || cat === 'MP-RSS') {
-    return !['观影', 'Re0', '扣积分', '多来源', '机器人', '频道未知',
+    return !['观影', 'Re0', '栖影', '扣积分', '多来源', '机器人', '频道未知',
       '115存量', '网盘整理', '分享整理', 'TTD', '直转兜底'].includes(sub)
   }
   if (cat === '频道监控') {
+    // 栖影转发识别走频道监控，允许「栖影」子来源（Re0 旧排除口径不变）
     return !['观影', 'Re0', '扣积分', '多来源', '多站', '机器人',
       '115存量', '网盘整理', '分享整理'].includes(sub)
   }

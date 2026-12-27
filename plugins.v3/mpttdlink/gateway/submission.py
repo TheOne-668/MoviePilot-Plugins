@@ -16,6 +16,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from ..ledger.budget import PointsBudgetLedger
 from ..ledger.claims import ClaimLedger, make_claim_key
 from ..scoring.evaluator import effective_points, is_re0_unknown_points
+from ..scoring.paid_sources import paid_label, paid_source_of, unknown_points_blocked
 
 
 def _hash_fingerprint(raw: str) -> str:
@@ -37,14 +38,18 @@ class SubmissionGateway:
         *,
         is_sub_actionable_fn: Optional[Callable[[Any, str], Tuple[bool, str]]] = None,
         daily_cap_fn: Optional[Callable[[], int]] = None,
+        daily_cap_by_source_fn: Optional[Callable[[str], int]] = None,
         re0_unknown_points_as_free_fn: Optional[Callable[[], bool]] = None,
+        activity_evidence_fn: Optional[Callable[[Any], Tuple[str, str]]] = None,
         mode: str = "active",
     ) -> None:
         self._claims = claim_ledger
         self._budget = budget_ledger
         self._is_sub_actionable = is_sub_actionable_fn
         self._daily_cap_fn = daily_cap_fn
+        self._daily_cap_by_source_fn = daily_cap_by_source_fn
         self._re0_unknown_points_as_free_fn = re0_unknown_points_as_free_fn
+        self._activity_evidence_fn = activity_evidence_fn
         self.mode = mode if mode in ("off", "shadow", "active") else "active"
 
     def _unknown_as_free(self) -> bool:
@@ -55,7 +60,14 @@ class SubmissionGateway:
                 return True
         return True
 
-    def _daily_cap(self) -> int:
+    def _daily_cap(self, source: str = "re0") -> int:
+        # 2.6.88 栖影融合：每日上限按付费源分账（栖影 100 独立）。
+        if callable(self._daily_cap_by_source_fn):
+            try:
+                return max(0, int(self._daily_cap_by_source_fn(
+                    str(source or "re0").strip().lower() or "re0")))
+            except Exception:
+                pass
         if callable(self._daily_cap_fn):
             try:
                 return max(0, int(self._daily_cap_fn()))
@@ -112,6 +124,28 @@ class SubmissionGateway:
         if not eps_list:
             return {"action": "pass", "reason": "no_episodes"}
 
+        # 2.6.86 治本：调用方没带渠道证据（ContextVar 丢失等）
+        # 时网关自己按 sid 回查落盘活动，claim 不出生 unknown。
+        if origin_channel not in ("mp_search", "mp_rss") and sid \
+                and callable(self._activity_evidence_fn):
+            try:
+                _kind, _src = self._activity_evidence_fn(sid)
+            except Exception:
+                _kind, _src = "", ""
+            _kind = str(_kind or "").strip().lower()
+            _src = str(_src or "").strip().lower()
+            if _kind == "refresh":
+                origin_channel, trigger_type, trigger_detail = (
+                    "mp_rss", "rss_refresh",
+                    "手动RSS刷新" if _src == "manual" else "RSS推送")
+            elif _kind == "search":
+                origin_channel, trigger_type, trigger_detail = (
+                    "mp_search", "mp_search", {
+                        "new": "新增订阅搜索", "fallback": "定时检查",
+                        "manual": "手动订阅搜索", "targeted": "定向补搜",
+                        "automatic": "自动订阅搜索",
+                        "resume": "队列恢复搜索",
+                    }.get(_src, "自动订阅搜索"))
         fp = _hash_fingerprint(enclosure)
         claimed_ids: List[str] = []
         conflicts: List[Dict[str, Any]] = []
@@ -172,6 +206,8 @@ class SubmissionGateway:
         is_unk = is_re0_unknown_points(data, treat_as_free=False)
         if is_unk and not unk_as_free:
             return {"success": False, "ok": False, "reason": "re0_points_unknown", "message": "Re0 积分未知且已关闭按免费尝试，拒绝认领"}
+        if unknown_points_blocked(data, re0_unknown_as_free=unk_as_free):
+            return {"success": False, "ok": False, "reason": "hdhaven_points_unknown", "message": "栖影积分未知，价格未知不得执行，拒绝认领"}
 
         kind = "movie" if str(data.get("media_type") or "tv").lower() in ("movie", "电影") else "tv"
         tmdb_id = int(data.get("tmdb_id") or 0)
@@ -187,6 +223,10 @@ class SubmissionGateway:
         pts = 0 if (data.get("free") or (is_unk and unk_as_free)) else effective_points(data)
         owner = str(data.get("owner") or "re0_gate")
         source = str(data.get("source") or "re0")
+        _paid_id = paid_source_of(data) or paid_source_of(
+            {"source": source})
+        if _paid_id:
+            source = _paid_id
         slug = str(data.get("slug") or "")
         title = str(data.get("title") or "")
         fp = _hash_fingerprint(slug or str(data.get("resource_fingerprint") or ""))
@@ -200,7 +240,7 @@ class SubmissionGateway:
                 sid=sid, purpose=purpose, engine="ttd_115", channel=source, owner=owner,
                 resource_fingerprint=fp,
                 version_snapshot={
-                    "origin": f"115 · Re0" if "re0" in source.lower() else f"115 · {source}",
+                    "origin": f"115 · {paid_label(source) or source}",
                     # 渠道看触发行为不看归属：re0_gate 是 Re0 频道
                     # 帖推来触发=频道监控；显式传 ttd_search 的
                     # 主动搜索才标 TTD搜索。字段复用
@@ -220,7 +260,7 @@ class SubmissionGateway:
                         str(data.get("trigger_detail") or "").strip()
                         or ("频道新帖命中" if owner == "re0_gate"
                             else "TTD 搜索转存")),
-                    "origin_detail": "Re0" if "re0" in source.lower() else source,
+                    "origin_detail": paid_label(source) or source,
                     "slug": slug, "title": title, "points": pts,
                 },
                 decision_reason=str(data.get("decision_reason") or ("免费 0 分认领" if pts == 0 else f"付费 {pts} 分缺集解锁")),
@@ -245,7 +285,7 @@ class SubmissionGateway:
         if pts > 0:
             bok, binfo = self._budget.reserve(
                 claim_id=primary_cid, points=pts, purpose=purpose, source=source,
-                slug=slug, title=title, daily_cap=self._daily_cap(),
+                slug=slug, title=title, daily_cap=self._daily_cap(source),
             )
             if not bok:
                 # 预算不足/违反红线 → 立刻回滚刚刚拿到的所有认领锁！

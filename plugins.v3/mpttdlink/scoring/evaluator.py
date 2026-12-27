@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
 
+from .paid_sources import paid_source_of, unknown_points_blocked
 from .quality import DYN_LABELS, dyn_compare_tier, normalize_quality
 
 # 站内动态促销/流量标签（入库整理后必然丢失，中性化后不参与跨库洗版对比）
@@ -41,10 +42,10 @@ def is_re0_unknown_points(cand: Dict[str, Any], *, treat_as_free: bool = False) 
         return False
     if cand.get("is_unlocked"):
         return False
-    src = " ".join(str(cand.get(k) or "") for k in (
-        "source", "channel_title", "provider", "resource_url", "share_url")).lower()
-    is_re0 = ("re0" in src) or ("hdhive" in src) or ("oneonefivewpfx" in src)
-    return bool(is_re0 and not cand.get("points_known", True))
+    # 2.6.88 栖影融合：只认 Re0（栖影未知积分走 unknown_points_blocked 恒拦截，
+    # 不进 Re0 按免费尝试口径）。
+    return bool(paid_source_of(cand) == "re0"
+                and not cand.get("points_known", True))
 
 
 def needs_zero_points_hard_cap(cand: Dict[str, Any]) -> bool:
@@ -181,6 +182,8 @@ def compare_upgrade(
     """
     if is_re0_unknown_points(cand, treat_as_free=re0_unknown_points_as_free):
         return False, "Re0 积分未知且已关闭按免费尝试，跳过洗版"
+    if unknown_points_blocked(cand, re0_unknown_as_free=re0_unknown_points_as_free):
+        return False, "栖影积分未知，价格未知不得执行，跳过洗版"
     pts = 0 if (re0_unknown_points_as_free and is_re0_unknown_points(cand, treat_as_free=False)) else effective_points(cand)
     if pts > 0:
         return False, f"洗版严禁消耗积分（需 {pts} 分）"

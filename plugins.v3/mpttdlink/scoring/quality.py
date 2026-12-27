@@ -204,6 +204,8 @@ def format_origin_label(channel: str, sub_source: str = "", channel_title: str =
     sub_low = sub.lower()
     if ch in ("mp", "mp_qb", "mp-pt", "pt"):
         return f"MP · {sub}" if sub else "MP · 站点下载"
+    if "hdhaven" in sub_low or "栖影" in sub:
+        return "115 · 栖影"
     if "re0" in sub_low or "hdhive" in sub_low or "oneonefivewpfx" in sub_low:
         return "115 · Re0"
     if "guanying" in sub_low or "观影" in sub:

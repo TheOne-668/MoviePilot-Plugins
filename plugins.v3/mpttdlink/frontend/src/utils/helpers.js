@@ -265,7 +265,7 @@ function groupPackRecords(items) {
         (["已整理", "已入库", "最新入库"].includes(orgSt) &&
          inferStageFromRec(latestOrg) === "LOCAL" &&
          !latestOrg.emby_at && !latestOrg.emby_path &&
-         !latestOrg.emby_preexisting && !it.emby_at && !it.emby_preexisting);
+         !latestOrg.emby_preexisting && !it.emby_at && !it.emby_path && !it.emby_preexisting);
       afterCorrelate.push({
         ...it,
         eps: inheritEps,
@@ -297,7 +297,7 @@ function groupPackRecords(items) {
       continue;
     }
     // 未匹配到整理日志但 Emby 已确认在库：直接升级为最终状态「已入库」
-    if (String(it.emby_at || "").trim() || it.emby_preexisting) {
+    if (String(it.emby_at || "").trim() || String(it.emby_path || "").trim() || it.emby_preexisting) {
       afterCorrelate.push({
         ...it,
         status: "已入库"
@@ -675,6 +675,7 @@ function sourceColors(cat, sub) {
   const s = String(sub || "").trim();
   const WHITE = "rgba(255, 255, 255, 0.65)";
   const RE0 = "var(--mpt-gold)";
+  const HAVEN = "#2dd4bf";
   let catColor;
   if (c === "主动订阅" || c === "TTD搜索") catColor = "var(--mpt-blue)";
   else if (["MP-PT", "MP", "MP搜索", "MP-RSS"].includes(c)) catColor = "var(--mpt-purple-2)";
@@ -682,9 +683,10 @@ function sourceColors(cat, sub) {
   else if (c === "115" || c === "115网盘" || c === "115存量") catColor = "var(--mpt-blue)";
   else catColor = "var(--mpt-text-3)";
   if (c.includes("Re0")) catColor = RE0;
+  if (c.includes("栖影")) catColor = HAVEN;
   return {
     catColor,
-    subColor: s.includes("Re0") ? RE0 : WHITE,
+    subColor: s.includes("栖影") ? HAVEN : s.includes("Re0") ? RE0 : WHITE,
   };
 }
 function latestAirDate(b) {
@@ -757,7 +759,7 @@ function normStatusText(statusText, rec = null) {
   const stg = inferStageFromRec(rec);
   const stgSuffix = stg === "STRM_CONFLICT" ? "·双源" : stg === "SHARE_STRM" ? "·STRM" : stg === "CD2_115" ? "·115" : stg === "LOCAL" ? "·本地" : "";
   if (s === "已整理·待确认") return "已整理·待确认";
-  if (s === "已整理" && rec && !rec.emby_at && !rec.emby_preexisting) return "待 Emby 验真";
+  if (s === "已整理" && rec && !rec.emby_at && !rec.emby_path && !rec.emby_preexisting) return "待 Emby 验真";
   // 2.6.58 防御：LOCAL 已入库/最新入库无验真证据不冒充已入库（存量同效）
   if ((s === "已入库" || s === "最新入库") && stg === "LOCAL" && rec &&
       !rec.emby_at && !rec.emby_path && !rec.emby_preexisting) {
@@ -1303,6 +1305,7 @@ function normalizeRecord(r, channel, fallbacks = {}) {
       download_done_at: String(r.download_done_at || ""),
       organize_at: String(r.organize_at || ""),
       emby_at: String(r.emby_at || ""),
+      emby_path: String(r.emby_path || ""), // 2.6.73：验真证据透传，丢弃会误判待确认
       emby_preexisting: !!r.emby_preexisting,
       status: stText,
       status_dim: !!r.status_dim,
@@ -1397,6 +1400,7 @@ function normalizeRecord(r, channel, fallbacks = {}) {
     transfer_at: String(r.transfer_at || ""),
     organize_at: String(r.organize_at || ""),
     emby_at: String(r.emby_at || ""),
+    emby_path: String(r.emby_path || ""), // 2.6.73：验真证据透传
     emby_preexisting: !!r.emby_preexisting,
     is_unlocked: !!r.is_unlocked,
     status: stText,

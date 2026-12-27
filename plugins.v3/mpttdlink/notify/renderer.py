@@ -14,6 +14,7 @@
 """
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -57,6 +58,91 @@ def _parse_hhmm(raw: str, default_min: int) -> int:
         return h * 60 + m
     except Exception:
         return default_min
+
+
+def _simplify_quality_text(value):
+    """2.6.83 哥哥定通知质量简洁：同规格默认不显示、只显变化。
+    单条省略默认片源 WEB-DL（如 WEB-DL 2160p DV → 2160p DV，
+    只剩 WEB-DL 时保留不留空）；箭头对比去掉两侧相同规格，
+    只留变化（如 WEB-DL 2160p HDR → WEB-DL 2160p DV 显
+    HDR → DV；2.6.84 哥哥定之前只有 WEB-DL（分辨率不算内容）
+    时写 WEB-DL → WEB-DL HQ，不写「新增 HQ」，反向同理；
+    两侧全同显单条简洁版）。BluRay/Remux 等
+    非默认片源照显，变化侧的 WEB-DL 也照显。幂等。"""
+    text = str(value or "").strip()
+    if not text:
+        return text
+    phrases = (("HDR Vivid", "HDR-Vivid"),
+               ("Dolby Vision", "DV"), ("杜比视界", "DV"))
+    def _tokens(side):
+        s = str(side or "").strip()
+        for a, b in phrases:
+            s = re.sub(re.escape(a), b, s, flags=re.I)
+        return [t for t in re.split(r"[\s·]+", s) if t]
+    def _key(tok):
+        k = tok.strip().lower().replace("_", "-")
+        if k in ("webdl", "web-dl", "web"):
+            return "web-dl"
+        if k in ("dv", "dovi", "dolby-vision"):
+            return "dv"
+        return k
+    def _disp(tok):
+        return "DV" if _key(tok) == "dv" else tok
+    if "→" in text:
+        parts = [p.strip() for p in text.split("→")]
+        if len(parts) == 2 and all(parts):
+            old, new = _tokens(parts[0]), _tokens(parts[1])
+            new_keys = [_key(t) for t in new]
+            old_keys = [_key(t) for t in old]
+            old_diff = [t for t in old if _key(t) not in new_keys]
+            new_diff = [t for t in new if _key(t) not in old_keys]
+            if not old_diff and not new_diff:
+                return _simplify_quality_text(parts[1])
+            def _base_only(toks):
+                # 分辨率不算内容：只剩片源一个规格时返回该片源
+                core = [t for t in toks
+                        if not re.fullmatch(r"\d{3,4}p|4k|8k", _key(t))]
+                return core[0] if len(core) == 1 else None
+            if not old_diff:
+                base = _base_only(old)
+                if base and _key(base) in new_keys:
+                    return "%s → %s %s" % (
+                        _disp(base), _disp(base),
+                        " ".join(_disp(t) for t in new_diff))
+                return "新增 " + " ".join(_disp(t) for t in new_diff)
+            if not new_diff:
+                base = _base_only(new)
+                if base and _key(base) in old_keys:
+                    return "%s %s → %s" % (
+                        _disp(base),
+                        " ".join(_disp(t) for t in old_diff), _disp(base))
+                return "去掉 " + " ".join(_disp(t) for t in old_diff)
+            return ("%s → %s" % (" ".join(_disp(t) for t in old_diff),
+                                  " ".join(_disp(t) for t in new_diff)))
+        return text
+    toks = _tokens(text)
+    kept = [t for t in toks if _key(t) != "web-dl"]
+    if kept and len(kept) != len(toks):
+        return " ".join(_disp(t) for t in kept)
+    return " ".join(_disp(t) for t in toks) if toks else text
+
+
+def _simplify_quality_line(line):
+    """质量行简洁化（见 _simplify_quality_text），非质量行原样。"""
+    s = str(line or "")
+    if s.startswith("🌟 质量："):
+        return "🌟 质量：" + _simplify_quality_text(s[len("🌟 质量："):])
+    return s
+
+def _strip_wash_prefix(text):
+    """2.6.84 哥哥定：洗版理由不写「高码提升：」等前缀，只留
+    变化本身；与 __init__._strip_wash_prefix_line 同口径。"""
+    s = str(text or "").strip()
+    for p in ("高码提升：", "动态范围提升：", "分辨率提升：",
+              "片源提升：", "大小提升：", "画质提升："):
+        if s.startswith(p):
+            return s[len(p):]
+    return s
 
 
 class QuietHoursQueue:
@@ -137,10 +223,10 @@ class NotificationRenderer:
     @staticmethod
     def _build_body(payload: Dict[str, Any]) -> str:
         """统一字段顺序，唯一首空行，电影绝不输出集数。"""
-        # 2.6.79 哥哥定顺序：季集→质量→大小→洗版→评分→类型→
-        # 小组→分类→时间→TMDB→来源→折叠，下载/入库/网盘同口径；
-        # 本渲染器无评分/类型字段时小组、分类仍在质量/大小/洗版
-        # 之后、时间之前，不输出站点行（来源里已有）。
+        # 2.6.82 哥哥定顺序：季集→质量→大小→洗版→评分→类型→
+        # 分类→时间→TMDB→来源→小组→积分→折叠，下载/入库/网盘
+        # 同口径；小组来源下第一顺位、积分（如有）第二，不输出
+        # 站点行（来源里已有）。
         lines: List[str] = [""]
         at_str = str(payload.get("at") or datetime.now().strftime("%Y-%m-%d %H:%M")).strip()
 
@@ -157,9 +243,10 @@ class NotificationRenderer:
         old_q = str(payload.get("old_quality") or "").strip()
         new_q = str(payload.get("quality") or "").strip() or format_quality_text(payload, compact=True)
         if old_q and new_q and old_q != new_q:
-            lines.append(f"🌟 质量：{old_q} → {new_q}")
+            lines.append("🌟 质量：" + _simplify_quality_text(
+                f"{old_q} → {new_q}"))
         elif new_q and new_q != "标准画质":
-            lines.append(f"🌟 质量：{new_q}")
+            lines.append("🌟 质量：" + _simplify_quality_text(new_q))
 
         size_txt = _fmt_size_gb(payload.get("size_bytes"), str(payload.get("size_text") or ""))
         if size_txt:
@@ -167,16 +254,14 @@ class NotificationRenderer:
 
         wash_reason = str(payload.get("wash_reason") or "").strip()
         if wash_reason:
-            lines.append(f"🔄 洗版：{wash_reason}")
+            lines.append(f"🔄 洗版：{_strip_wash_prefix(wash_reason)}")
 
         decision_reason = str(payload.get("decision_reason") or "").strip()
         if decision_reason:
             lines.append(f"💡 决策：{decision_reason}")
 
-        # 2.6.80：小组、分类在类型（无则洗版）下方，时间在其后，
-        # TMDB→来源→积分，正文中间不留空行。
-        if group:
-            lines.append(f"👥 小组：{group}")
+        # 2.6.82：分类在类型（无则洗版）下方，时间在其后，
+        # TMDB→来源→小组→积分，正文中间不留空行。
         if category:
             lines.append(f"📁 分类：{category}")
         lines.append(f"🕐 时间：{at_str}")
@@ -191,9 +276,20 @@ class NotificationRenderer:
         if origin:
             st_txt = STAGE_LABELS.get(stage, "")
             lines.append(f"📡 来源：{origin}（{st_txt}）" if st_txt else f"📡 来源：{origin}")
-        if payload.get("show_points") or ("re0" in origin.lower()):
+        if group:
+            lines.append(f"👥 小组：{group}")
+        # 2.6.88 栖影融合：积分行付费源集合（Re0/栖影）都显，
+        # 栖影带源名后缀「🪙 积分：N分（栖影）」，Re0 保持定稿格式。
+        _paid_label = ""
+        if "栖影" in origin or "hdhaven" in origin.lower() \
+                or str(payload.get("paid_source") or "").lower() == "hdhaven":
+            _paid_label = "栖影"
+        if payload.get("show_points") or ("re0" in origin.lower()) or _paid_label:
             pts = int(payload.get("points") or 0)
             pts_txt = "0 分（免费）" if pts <= 0 else f"{pts} 分"
+            if _paid_label:
+                pts_txt = (f"{pts}分（{_paid_label}）" if pts > 0
+                           else f"0分（免费·{_paid_label}）")
             budget_left = payload.get("budget_remaining")
             if budget_left is not None:
                 pts_txt += f" · 今日剩余 {int(budget_left)} 分"

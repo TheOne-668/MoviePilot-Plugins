@@ -5,7 +5,7 @@
 - 第 1 层（TTD 免费 0 分最优秒转）：115 免费 / Re0 免费 / 已解锁 0 分；不设 1080p 硬门槛（保护 480p/720p 老片）；
   仅当 MP 有高 ≥2 个分辨率大档的健康热种，或开启可选跨代快热种开关（seeders>=20 且 <=25GB）时才跳过渣版走第 2 层；
 - 第 2 层（MP 免费站点最优）：按三尺合一选最优，同档热种优先；
-- 第 3 层（TTD Re0 付费性价比兜底）：仅在缺失 + 无免费 + 无 MP（或 MP 超时失败）时触发：
+- 第 3 层（TTD 付费性价比兜底，Re0/栖影同池；同档都付费优先栖影）：仅在缺失 + 无免费 + 无 MP（或 MP 超时失败）时触发：
   1) 刚播 <2h 新播集先观望 35 分钟（防付费抢跑白花分），老片/已播 >24h 0 延迟；
   2) 硬约束：points_known=True、0 < points <= 10、日预算充足；
   3) 若池内有 >=1080p 合法付费源则排除 <=720p 付费源（老片全池仅标清照常解锁）；
@@ -25,6 +25,7 @@ from ..scoring.evaluator import (
     secondary_quality_tuple,
 )
 from ..scoring.origin import annotate_origin, health_tier
+from ..scoring.paid_sources import paid_source_of, unknown_points_blocked
 from ..scoring.quality import format_quality_text, normalize_quality
 
 PREF_LAMBDA: Dict[str, float] = {
@@ -87,7 +88,7 @@ def decide_missing_target(
     ttd_candidates: List[Dict[str, Any]],
     mp_candidates: List[Dict[str, Any]],
     missing_eps_count: int = 1,
-    budget_remaining: int = 100,
+    budget_remaining: Any = 100,
     max_single_points: int = 10,
     preference: str = "balanced",
     fast_hot_torrent_skip_free: bool = False,
@@ -100,12 +101,27 @@ def decide_missing_target(
     pref = preference if preference in PREF_LAMBDA else "balanced"
     lam = PREF_LAMBDA[pref]
     single_cap = min(10, max(0, int(max_single_points)))
-    rem_budget = max(0, int(budget_remaining))
+    # 2.6.88 栖影融合：每日预算按付费源分账。budget_remaining 可传
+    # {re0: 剩余, hdhaven: 剩余}；传 int 时两源共用该值（兼容旧调用）。
+    if isinstance(budget_remaining, dict):
+        _rem_by_src = {str(k).lower(): max(0, int(v or 0))
+                       for k, v in budget_remaining.items()}
+        rem_budget = max(_rem_by_src.values(), default=0)
+    else:
+        _rem_by_src = {}
+        rem_budget = max(0, int(budget_remaining or 0))
+
+    def _rem_for(c: Dict[str, Any]) -> int:
+        if not _rem_by_src:
+            return rem_budget
+        return _rem_by_src.get(paid_source_of(c) or "re0", rem_budget)
 
     # Re0 积分未知策略（默认按 0 分/免费尝试，并强制服务端 max_points=0 硬顶防误扣）
     legal_ttd = [
         c for c in (ttd_candidates or [])
-        if isinstance(c, dict) and not is_re0_unknown_points(c, treat_as_free=re0_unknown_points_as_free)
+        if isinstance(c, dict)
+        and not is_re0_unknown_points(c, treat_as_free=re0_unknown_points_as_free)
+        and not unknown_points_blocked(c, re0_unknown_as_free=re0_unknown_points_as_free)
     ]
     ttd_free = [
         c for c in legal_ttd
@@ -115,7 +131,7 @@ def decide_missing_target(
         c for c in legal_ttd
         if not (re0_unknown_points_as_free and is_re0_unknown_points(c, treat_as_free=False))
         and 0 < effective_points(c) <= single_cap
-        and effective_points(c) <= rem_budget
+        and effective_points(c) <= _rem_for(c)
     ]
     legal_mp = [c for c in (mp_candidates or []) if isinstance(c, dict)] if not mp_exhausted else []
     if legal_mp:
@@ -201,7 +217,31 @@ def decide_missing_target(
         total = q_score - lam * per_ep_pts
         return (total, q_score, -pts)
 
-    best_paid = max(paid_pool, key=_score_paid)
+    # 2.6.88 哥哥定：同档都付费不论价差优先栖影（单项/每日上限内；
+    # 超限的栖影已在 paid_pool 过滤掉，自然落回 Re0）。
+    # 档位 = pri + 副尺四维（片源/动态/分辨率/高码）。实现：先按档
+    # 分组、档内栖影优先（同源再比性价比），各档胜者之间仍按原
+    # 性价比分数裁决——跨档均衡/省分偏好不变，栖影不压画质，
+    # 也不把档位变成绝对优先（均衡档 6 分 4K DV 仍胜 10 分 HQ）。
+    def _tier_of(c: Dict[str, Any]):
+        pri = neutralized_pri_order(c)
+        return (pri if pri is not None else -1,) + secondary_quality_tuple(c)
+
+    _tier_winners: Dict[Any, Dict[str, Any]] = {}
+    for _c in paid_pool:
+        _t = _tier_of(_c)
+        _cur = _tier_winners.get(_t)
+        if _cur is None:
+            _tier_winners[_t] = _c
+            continue
+        _h_new = paid_source_of(_c) == "hdhaven"
+        _h_cur = paid_source_of(_cur) == "hdhaven"
+        if _h_new != _h_cur:
+            if _h_new:
+                _tier_winners[_t] = _c
+        elif _score_paid(_c) > _score_paid(_cur):
+            _tier_winners[_t] = _c
+    best_paid = max(_tier_winners.values(), key=_score_paid)
     best_total, best_q, _ = _score_paid(best_paid)
     pts = effective_points(best_paid)
     covers = best_paid.get("covers")
