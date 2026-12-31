@@ -6,9 +6,12 @@
 <template>
   <div class="mpt-cfg-wrap">
     <div class="mpt-cfg-top">
-      <div>
-        <div class="mpt-cfg-title">MP-TTD 联动 · 系统设置</div>
-        <div class="mpt-cfg-sub">按业务域分组管理 63 项配置；各项均已标注默认/推荐值，修改后点击右下角「保存」即时回执校验</div>
+      <div class="mpt-cfg-head-row">
+        <div>
+          <div class="mpt-cfg-title">MP-TTD 联动 · 系统设置</div>
+          <div class="mpt-cfg-sub">按业务域分组管理 63 项配置；各项均已标注默认/推荐值，修改后点击右下角「保存配置」即时回执校验</div>
+        </div>
+        <v-btn icon="mdi-close" size="small" variant="text" class="mpt-close-btn" @click="emit('close')" />
       </div>
       <div class="mpt-cfg-tabs">
         <button type="button" v-for="t in cfgTabs" :key="t.k" class="mpt-ctab" :class="{ 'is-on': activeCfgTab === t.k }" @click="activeCfgTab = t.k">
@@ -400,8 +403,9 @@ const cfgTabs = [
   { k: 'adv', label: '账本与高级' },
 ]
 function applyRecommended() {
-  if (typeof config !== 'object' || !config) return
-  Object.assign(config, {
+  const target = (config && typeof config === 'object' && 'value' in config) ? config.value : config
+  if (!target || typeof target !== 'object') return
+  Object.assign(target, {
     notify: true,
     auto_run: true,
     start_ep_auto: true,
@@ -431,7 +435,8 @@ const props = defineProps({
   pluginId: { type: String, default: '' },
   sourcePluginId: { type: String, default: '' }
 })
-const emit = defineEmits(['save', 'close'])
+const emit = defineEmits(['save', 'close', 'layout'])
+emit('layout', { maxWidth: '64rem' })
 
 const DEFAULTS = {
   enabled: false,
@@ -681,3 +686,123 @@ async function onSave() {
   }
 }
 </script>
+
+<style scoped>
+.mpt-cfg-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px 24px 22px;
+  box-sizing: border-box;
+}
+.mpt-cfg-top {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid rgba(var(--v-border-color), 0.16);
+}
+.mpt-cfg-head-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.mpt-close-btn {
+  opacity: 0.72;
+  flex-shrink: 0;
+}
+.mpt-close-btn:hover {
+  opacity: 1;
+}
+.mpt-cfg-title {
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+.mpt-cfg-sub {
+  font-size: 12.5px;
+  opacity: 0.72;
+  margin-top: 4px;
+  line-height: 1.5;
+}
+.mpt-cfg-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.mpt-ctab {
+  appearance: none;
+  border: 1px solid rgba(var(--v-border-color), 0.22);
+  background: rgba(var(--v-theme-surface-variant), 0.14);
+  color: inherit;
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.25;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+.mpt-ctab:hover {
+  border-color: rgba(var(--v-theme-primary), 0.55);
+  background: rgba(var(--v-theme-primary), 0.12);
+}
+.mpt-ctab.is-on {
+  background: rgb(var(--v-theme-primary));
+  color: #ffffff;
+  border-color: transparent;
+  font-weight: 600;
+  box-shadow: 0 3px 12px -3px rgba(var(--v-theme-primary), 0.55);
+}
+.mpt-cfg-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.mpt-tip-bar {
+  padding: 10px 14px;
+  border-radius: 11px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  background: rgba(56, 189, 248, 0.11);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+}
+.mpt-cfg-card {
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: rgba(var(--v-theme-surface-variant), 0.12);
+  border: 1px solid rgba(var(--v-border-color), 0.14);
+}
+.mpt-cfg-card :deep(.text-subtitle-1) {
+  font-size: 14px !important;
+  font-weight: 700 !important;
+  margin-bottom: 10px !important;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(var(--v-border-color), 0.1);
+}
+.mpt-cfg-card :deep(.v-row) {
+  row-gap: 6px;
+}
+.mpt-cfg-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 14px;
+  margin-top: 4px;
+  border-top: 1px solid rgba(var(--v-border-color), 0.16);
+}
+.mpt-cfg-footer-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+@media (max-width: 720px) {
+  .mpt-cfg-wrap { padding: 14px 14px 18px; }
+  .mpt-cfg-card { padding: 12px 14px; }
+}
+</style>

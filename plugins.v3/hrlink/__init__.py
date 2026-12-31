@@ -258,6 +258,22 @@ class HrLink(_PluginBase):
         mode = "实删模式" if self._cleanup_live else "演练模式（dry-run）"
         return {"success": True, "message": f"已完成一轮清理巡检（{mode}）", "data": data}
 
+    def _available_downloaders(self) -> list[str]:
+        """从 MP DownloaderHelper 读取已配置的下载器名称列表（供设置页下拉多选）。"""
+        names: list[str] = []
+        if DownloaderHelper is not None:
+            for getter in ("get_configs", "get_services"):
+                try:
+                    fn = getattr(DownloaderHelper(), getter, None)
+                    if callable(fn):
+                        res = fn()
+                        if isinstance(res, dict) and res:
+                            names = [str(k).strip() for k in res.keys() if str(k).strip()]
+                            break
+                except Exception:
+                    continue
+        return list(dict.fromkeys([*names, *list(self._downloaders or [])]))
+
     def _build_status_payload(self, force: bool = False) -> dict:
         """汇总 HR 种子结构化列表、KPI、分流与清理历史，供 Vue 详情页消费。"""
         diversions = self._load_data("diversions", [])
@@ -356,6 +372,7 @@ class HrLink(_PluginBase):
             "live_ok": live is not None,
             "live_err": live_err,
             "cache_age_sec": cache_age,
+            "available_downloaders": self._available_downloaders(),
             "config": {
                 "downloaders": list(self._downloaders),
                 "hr_dir": self._hr_dir,
