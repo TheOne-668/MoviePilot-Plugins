@@ -134,7 +134,7 @@ class HrLink(_PluginBase):
     # 插件图标
     plugin_icon = "hrlink.png"
     # 插件版本
-    plugin_version = "1.3.0"
+    plugin_version = "1.3.1"
     # 插件作者
     plugin_author = "Hana-local"
     author_url = "https://github.com/Hana"

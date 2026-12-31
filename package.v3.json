@@ -1,7 +1,7 @@
 {
   "MpTtdLink": {
     "name": "MP-TTD联动",
-    "version": "2.8.0",
+    "version": "2.8.1",
     "description": "联动 MoviePilot 与 TgtoDrive 订阅，自动补搜缺集、选片洗版并回写入库状态。与 ttd-toolbox 成对使用。",
     "labels": "工具,订阅",
     "level": 1,
@@ -9,6 +9,7 @@
     "author": "TheOne-668",
     "system_version": ">=3.1.8",
     "history": {
+      "v2.8.1": "修复设置页样式块挂载与恢复推荐默认按钮绑定，递增版本号强制刷新浏览器联邦缓存。",
       "v2.8.0": "全面性能与 UI 升级：① 后端 TTD 请求启用 TCP Keep-Alive 连接池，栖影 OAuth 触发按 120 秒节流，空闲整理监视自适应降频 66%；② 前端启用 esbuild 压缩与 rulesFlows 动态懒加载，首屏 JS 体积直降 ~75%，清理 71 个历史冗余 dist 资产；③ 主界面仪表盘/快捷策略玻璃态美化、Config 63 项配置改为分组导航+未保存提示、补齐核心组件移动端响应式；④ 修复发版门禁与 README 版本对齐。",
       "v2.7.3": "claim卡死+Dreams Link待确认治本（哥哥批准）：①SUBMITTED看门狗——择日飞升S01E24同hash种子12-24提交过、12-29洗版重复提交进qB无新整理事件，claim挂满48h才释放；现SUBMITTED超2h+同集同hash重复提交+qB无此种三证据齐全即释放+7天指纹冷却，证据不足只告警一次不释放（防误杀慢下载）。②Emby TMDB ID不一致兜底——Dreams Link MP识别56956、Emby条目又见一帘幽梦135164且46集齐全，验真按56956永远查不到、每日误告警挂已整理·待确认；现并集查询ID查不到时标题搜索唯一命中（Name/OriginalTitle/路径含标题）按Emby实条目验真并日志留痕，多候选不认防串剧。快照证据兜底与存量排查同受益。未发布攒批。",
       "v2.7.2": "海报右下角时间慢8小时治本（吞噬星空S01E256实证：入库18:21右下角显10:21）：快照last_update取max时_cand为_parse_time归一化UTC，写回无时区字符串未转回+08，前端按本地解析老8小时，31条同型。写回前astimezone(_CST_TZ)；同类扫周桶键一并转+08。快照重生成自愈、存量不回填。未发布攒批。",
@@ -377,12 +378,13 @@
     "name": "Emby精准刷新增强",
     "description": "整理完成后通知 Emby 精准重扫对应目录，不扫全库。",
     "labels": "媒体服务器,Emby,整理",
-    "version": "1.9.0",
+    "version": "1.9.1",
     "icon": "https://raw.githubusercontent.com/TheOne-668/MP-EmbyRefreshPlus/main/embyrefreshplus.png",
     "author": "TheOne-668",
     "level": 1,
     "system_version": ">=3.2.0",
     "history": {
+      "v1.9.1": "优化设置页弹窗边距与精简浮动标签；递增版本号强制刷新浏览器联邦缓存。",
       "v1.9.0": "方案B全面升级为 Vue 3 联邦玻璃态详情页与分组配置页：支持按全部/成功/回查/异常实时筛选与搜索、页内手动测路径与一键刷新、单次读盘优化状态接口，修复历史单测版本断言。",
       "v1.8.10": "插件介绍简化：只写作用，变更记录不再写进介绍。",
       "v1.8.9": "外部精准刷新实证修复（未正式发布）：绿联实证 Media/Updated Deleted 对 CD2 挂载返回204但不移除条目（实时监控未就绪时通知无人处理），且单批>=10条实际删除 Emby 返回500、5条成功；外部更新改5条分片，并按最深媒体库位置逐目录条目刷新强制重扫该位置（Created发现/Deleted移除，只刷命中位置不全库扫），配置项 external_item_refresh 默认开。",
@@ -413,6 +415,7 @@
     "author": "Hana-local",
     "description": "下载时命中 Hit&Run 的种子自动改存到 HR 目录并打 HR 标签，整理时走硬链接不断种；每小时清理到期 HR 种子（累计做种满 144 小时删种子及文件）并补分流绕过 MP 的 HR 种子。非 HR 不受影响。",
     "history": {
+      "v1.3.1": "监听下载器升级为 MP 实时下拉多选；优化设置页边距与标签显示；递增版本号强制刷新浏览器联邦缓存。",
       "v1.3.0": "方案B全面升级为 Vue 3 联邦玻璃态详情页与分组配置页（6列自适应表格+保种进度条+手机卡片视图+筛选搜索）；下载器列表增加15秒短缓存与手动刷新/巡检接口；补齐核心安全单元测试。",
       "v1.0.0": "首版：监听 DownloadAdded 事件，命中 hit_and_run 的种子改存到 HR 目录（/downloads/HR-未整理/）并打 HR 标签；整理按 HR 目录 transfer_type=link 走硬链接；分流失败发通知。",
       "v1.0.1": "补 get_api/stop_service 两个方法、加加载日志、get_form 返回默认配置；此前包文件写 1.0.0 与代码 1.0.1 不一致。",
@@ -426,6 +429,6 @@
     "level": 1,
     "name": "HR 保种硬链接",
     "system_version": ">=3.1.8",
-    "version": "1.3.0"
+    "version": "1.3.1"
   }
 }

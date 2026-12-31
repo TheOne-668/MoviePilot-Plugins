@@ -1677,7 +1677,7 @@ class MpTtdLink(_PluginBase):
     # 插件图标
     plugin_icon = "mpttdlink.png"
     # 插件版本
-    plugin_version = "2.8.0"
+    plugin_version = "2.8.1"
     # 插件作者
     plugin_author = "TheOne-668"
     # 作者主页
