@@ -1184,4 +1184,6 @@ const RecItemCard = defineComponent({
 /* ---- 窄屏双标签默认态（桌面）：原因只显示短版，「最新记录（续）」不变 ---- */
 .rec-reason-full { display: none; }
 .mpt-latest-t2 { display: none; }
+
+@media (max-width: 768px) { .rec-filter-bar { flex-wrap: wrap !important; gap: 6px !important; } }
 </style>

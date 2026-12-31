@@ -6,6 +6,14 @@
 （只扩不缩，manual_total_episode 不豁免、跟随扩），写前重读复核、
 写后重读核对，单条异常跳过不中断，同 TMDB 多季每轮只查一次。
 调度间隔由配置 tmdb_total_episode_sync_interval_hours 控制（默认 6 小时）。
+
+v1.1.1 膨胀封顶例外：TMDB 把加更/纯享/花絮编进同一季时
+episode_count 膨胀（如《现在就出发》S04 正片 20 集、季集数 51），
+扩集前查分集表，命中 shared.media.inflated_tail_cap 全部证据
+门槛时有效总集数封顶到正片 finale；存量已膨胀的 total 缩回
+封顶值（只扩不缩的唯一例外），并置 manual_total_episode=1，
+防止 MP 本体元数据刷新再按 episode_count 扩回去。尾集后来
+出现播出日期时封顶自动解除，恢复只扩不缩跟随扩集。
 """
 import threading
 from typing import Any, Callable, Dict, Optional
@@ -13,6 +21,7 @@ from typing import Any, Callable, Dict, Optional
 from app.sdk.logging import logger
 
 from ..shared.log import detail
+from ..shared.media import inflated_tail_cap
 from ..shared.subscribe import format_subscribe_label, subscribe_tmdb_id
 from ..shared.update import update_subscribe
 
@@ -35,11 +44,102 @@ class TotalEpisodeSync:
     """周期把 TV 订阅总集数只扩不缩同步到 TMDB 季集数。"""
 
     def __init__(self, subscribe_oper=None,
-                 tmdb_info_fn: Optional[Callable[[int], Optional[dict]]] = None):
-        """注入订阅仓储与 TMDB 详情查询；tmdb_info_fn 缺省走 MP 内置 TmdbChain。"""
+                 tmdb_info_fn: Optional[Callable[[int], Optional[dict]]] = None,
+                 tmdb_episodes_fn: Optional[Callable] = None,
+                 cooldown_days: int = 14):
+        """注入订阅仓储与 TMDB 查询；tmdb_info_fn 缺省走 MP 内置 TmdbChain。
+
+        tmdb_episodes_fn 供膨胀封顶查分集表，缺省时不封顶（保持
+        原只扩不缩语义）；cooldown_days 为封顶冷却期，与
+        season_cooldown_days 配置同口径。
+        """
         self._subscribe_oper = subscribe_oper
         self._tmdb_info_fn = tmdb_info_fn
+        self._tmdb_episodes_fn = tmdb_episodes_fn
+        self._cooldown_days = cooldown_days
         self._lock = threading.Lock()
+
+    def _episodes_cached(self, subscribe: Any, tmdb_id: int, season: int,
+                         episodes_cache: Dict) -> list:
+        """带缓存查 TMDB 分集表；无查询能力或失败返回空表。"""
+        if self._tmdb_episodes_fn is None:
+            return []
+        cache_key = (tmdb_id, season, getattr(subscribe, "episode_group", None))
+        if cache_key not in episodes_cache:
+            try:
+                episodes_cache[cache_key] = list(self._tmdb_episodes_fn(
+                    tmdb_id, season,
+                    episode_group=getattr(subscribe, "episode_group", None),
+                ) or [])
+            except Exception as err:
+                detail(f"集数同步：TMDB 分集查询失败 tmdb_id={tmdb_id} S{season}，不封顶：{err}")
+                episodes_cache[cache_key] = []
+        return episodes_cache[cache_key]
+
+    def _inflated_cap(self, subscribe: Any, tmdb_id: int, season: int,
+                      episodes_cache: Dict) -> Optional[dict]:
+        """查分集表判定膨胀封顶；无分集查询能力或失败时返回 None 不封顶。"""
+        episodes = self._episodes_cached(subscribe, tmdb_id, season, episodes_cache)
+        if not episodes:
+            return None
+        return inflated_tail_cap(
+            subscribe, episodes, cooldown_days=self._cooldown_days)
+
+    def _manual_complete_locked(self, subscribe: Any, tmdb_id: int,
+                                season: int, old_total: int,
+                                episodes_cache: Dict) -> bool:
+        """manual 锁定且已下载齐全时不被 TMDB 膨胀季集数冲开扩集。
+
+        v1.1.2（哥哥 2026-12-22 批准口径）：manual_total_episode=1
+        且 lack=0、已下载集完整覆盖 start..total 的订阅视为手动
+        锁定完结范围，集数同步不扩集；在追订阅（lack>0 或未齐）
+        照常跟随扩集。若 total 之后出现有播出日期的集（真新集
+        排期），锁定自动解除、恢复扩集，不永久锁死。分集表查
+        不到时保守不扩（尊重 manual 意图）。
+        """
+        if not getattr(subscribe, "manual_total_episode", None):
+            return False
+        try:
+            lack = int(getattr(subscribe, "lack_episode", 0) or 0)
+        except (TypeError, ValueError):
+            return False
+        if lack != 0 or old_total <= 0:
+            return False
+        try:
+            start = int(getattr(subscribe, "start_episode", None) or 1)
+        except (TypeError, ValueError):
+            start = 1
+        if start < 1:
+            start = 1
+        downloaded = set()
+        for item in getattr(subscribe, "note", None) or []:
+            try:
+                downloaded.add(int(item))
+            except (TypeError, ValueError):
+                continue
+        raw_priority = getattr(subscribe, "episode_priority", None)
+        if isinstance(raw_priority, dict):
+            for ep_key, ep_pri in raw_priority.items():
+                try:
+                    if float(ep_pri) > 0:
+                        downloaded.add(int(ep_key))
+                except (TypeError, ValueError):
+                    continue
+        if any(ep not in downloaded for ep in range(start, old_total + 1)):
+            return False
+        episodes = self._episodes_cached(subscribe, tmdb_id, season, episodes_cache)
+        for episode in episodes:
+            raw_number = episode.get("episode_number") if isinstance(episode, dict) \
+                else getattr(episode, "episode_number", None)
+            raw_air = episode.get("air_date") if isinstance(episode, dict) \
+                else getattr(episode, "air_date", None)
+            try:
+                number = int(raw_number)
+            except (TypeError, ValueError):
+                continue
+            if number > old_total and str(raw_air or "").strip():
+                return False
+        return True
 
     def _tmdb_raw_info(self, tmdb_id: int) -> Optional[Dict[str, Any]]:
         """取 TMDB 原始详情字典；失败返回 None，调用方跳过该订阅。"""
@@ -195,10 +295,10 @@ class TotalEpisodeSync:
 
         覆盖 manual 与非 manual 全部 TV 订阅（非 manual 与 MP 元数据刷新
         幂等共存）；电影跳过；TMDB 查询失败/无季数据跳过该订阅。
-        不发用户通知，只记插件日志。返回 {checked, updated, skipped}。
+        不发用户通知，只记插件日志。返回 {checked, updated, skipped, capped}。
         锁防首轮/周期/全量巡检并发重入，拿不到锁直接返回空汇总。
         """
-        result = {"checked": 0, "updated": 0, "skipped": 0}
+        result = {"checked": 0, "updated": 0, "skipped": 0, "capped": 0}
         if not self._lock.acquire(blocking=False):
             detail("集数同步：上一轮仍在执行，本轮跳过")
             return result
@@ -220,6 +320,7 @@ class TotalEpisodeSync:
             logger.warning(f"集数同步：读取订阅列表失败：{err}")
             return result
         raw_by_tmdb: Dict[int, Optional[Dict[str, Any]]] = {}
+        episodes_by_key: Dict = {}
         for subscribe in subscribes:
             try:
                 if not _is_tv_subscribe(subscribe):
@@ -242,8 +343,53 @@ class TotalEpisodeSync:
                     old_total = int(getattr(subscribe, "total_episode", 0) or 0)
                 except (TypeError, ValueError):
                     old_total = 0
-                if tmdb_total <= old_total:
-                    # 只扩不缩：相等不动，更小视为 TMDB 数据回退，绝不缩。
+                try:
+                    lack = int(getattr(subscribe, "lack_episode", 0) or 0)
+                except (TypeError, ValueError):
+                    lack = 0
+                # v1.1.2 manual 锁定已齐：不被膨胀季集数冲开扩集
+                # （尾集出现日期时锁定自动解除，见 helper）。
+                if tmdb_total > old_total and self._manual_complete_locked(
+                        subscribe, tmdb_id, season, old_total, episodes_by_key):
+                    result["capped"] += 1
+                    logger.info(
+                        f"集数同步：{format_subscribe_label(subscribe)} "
+                        f"manual 锁定已齐不扩集 total {old_total}"
+                        f"（TMDB S{season} 季集数 {tmdb_total}，"
+                        f"lack 0，manual_total_episode=1）")
+                    continue
+                # v1.1.1 膨胀封顶：仅在可能扩集或仍有缺集时查分集表，
+                # 已齐且不扩的订阅不额外外调。封顶命中时有效总集数
+                # 取封顶值，存量膨胀 total 允许缩回（唯一缩集例外）。
+                cap_info = None
+                if tmdb_total > old_total or lack > 0:
+                    cap_info = self._inflated_cap(
+                        subscribe, tmdb_id, season, episodes_by_key)
+                effective_total = tmdb_total
+                if cap_info:
+                    effective_total = min(tmdb_total, cap_info["cap"])
+                if effective_total == old_total:
+                    if cap_info and not getattr(subscribe, "manual_total_episode", None):
+                        # total 已在封顶值但未锁 manual 时补锁，
+                        # 防止 MP 本体刷新再按膨胀季集数扩回去。
+                        sid = int(getattr(subscribe, "id"))
+                        fresh = oper.get(sid)
+                        if fresh is not None and subscribe_tmdb_id(fresh) == tmdb_id \
+                                and _season_of(fresh) == season \
+                                and int(getattr(fresh, "total_episode", 0) or 0) == effective_total \
+                                and not getattr(fresh, "manual_total_episode", None):
+                            update_subscribe(oper, sid, {"manual_total_episode": 1})
+                            result["capped"] += 1
+                            logger.info(
+                                f"集数同步：{format_subscribe_label(fresh)} "
+                                f"膨胀封顶锁定 total {effective_total}"
+                                f"（TMDB S{season} 季集数 {tmdb_total}，"
+                                f"finale E{cap_info['cap']} 后 "
+                                f"{cap_info['tail_count']} 集无日期尾集排除，"
+                                f"manual_total_episode=1）")
+                    continue
+                if effective_total < old_total and not cap_info:
+                    # 只扩不缩：TMDB 更小视为数据回退，绝不缩（封顶除外）。
                     continue
                 sid = int(getattr(subscribe, "id"))
                 # 写前重读最新订阅并复核，避免用旧列表覆盖用户刚做的修改。
@@ -259,11 +405,22 @@ class TotalEpisodeSync:
                     fresh_total = int(getattr(fresh, "total_episode", 0) or 0)
                 except (TypeError, ValueError):
                     fresh_total = 0
-                if tmdb_total <= fresh_total:
+                if cap_info:
+                    # 写前按最新订阅复核封顶证据，避免旧列表误封。
+                    cap_info = self._inflated_cap(
+                        fresh, tmdb_id, season, episodes_by_key)
+                    if not cap_info:
+                        continue
+                    effective_total = min(tmdb_total, cap_info["cap"])
+                if effective_total == fresh_total:
+                    continue
+                if effective_total < fresh_total and not cap_info:
                     continue
                 old_state = str(getattr(fresh, "state", "") or "")
                 fields = self.total_episode_update_fields(
-                    fresh, tmdb_total, fresh_total)
+                    fresh, effective_total, fresh_total)
+                if cap_info:
+                    fields["manual_total_episode"] = 1
                 update_subscribe(oper, sid, fields)
                 verified = oper.get(sid)
                 verified_total = None
@@ -276,10 +433,10 @@ class TotalEpisodeSync:
                         verified_total = None
                     verified_state = str(getattr(verified, "state", "") or "")
                 label = format_subscribe_label(fresh)
-                if verified_total != tmdb_total:
+                if verified_total != effective_total:
                     logger.warning(
                         f"集数同步：核对不一致 {label} "
-                        f"期望 total {tmdb_total}，实际 {verified_total}")
+                        f"期望 total {effective_total}，实际 {verified_total}")
                     result["skipped"] += 1
                     continue
                 if verified_state != old_state:
@@ -287,15 +444,30 @@ class TotalEpisodeSync:
                         f"集数同步：同步后状态变化 {label} "
                         f"{old_state} -> {verified_state}")
                 result["updated"] += 1
-                logger.info(
-                    f"集数同步：{label} total {fresh_total} -> {tmdb_total}"
-                    f"（TMDB S{season} 季集数 {tmdb_total}，"
-                    f"lack {getattr(verified, 'lack_episode', None)}，"
-                    f"state {verified_state or old_state}）")
+                if cap_info:
+                    result["capped"] += 1
+                    logger.info(
+                        f"集数同步：{label} 膨胀封顶 total "
+                        f"{fresh_total} -> {effective_total}"
+                        f"（TMDB S{season} 季集数 {tmdb_total}，"
+                        f"finale E{cap_info['cap']} 后 "
+                        f"{cap_info['tail_count']} 集无日期尾集排除，"
+                        f"最后有日期 E{cap_info['last_dated_episode']}"
+                        f" {cap_info['last_dated_air_date']}，"
+                        f"lack {getattr(verified, 'lack_episode', None)}，"
+                        f"state {verified_state or old_state}，"
+                        f"manual_total_episode=1）")
+                else:
+                    logger.info(
+                        f"集数同步：{label} total {fresh_total} -> {effective_total}"
+                        f"（TMDB S{season} 季集数 {tmdb_total}，"
+                        f"lack {getattr(verified, 'lack_episode', None)}，"
+                        f"state {verified_state or old_state}）")
             except Exception as err:
                 result["skipped"] += 1
                 detail(f"集数同步：跳过一条订阅：{err}")
         logger.info(
             f"集数同步：完成，检查 {result['checked']} 部 TV 订阅，"
-            f"更新 {result['updated']} 部，跳过 {result['skipped']} 部")
+            f"更新 {result['updated']} 部，跳过 {result['skipped']} 部，"
+            f"膨胀封顶 {result.get('capped', 0)} 部")
         return result

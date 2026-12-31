@@ -41,9 +41,15 @@ def _scope_last_aired_episode(episodes: list, as_of: Optional[date] = None):
 
 
 def all_scope_episodes_aired(scope: SeasonScope, as_of: Optional[date] = None) -> bool:
-    """判断 SeasonScope 内所有分集是否都已播出，兼容对象和 TMDB 原始 dict。"""
+    """判断 SeasonScope 内所有分集是否都已播出，兼容对象和 TMDB 原始 dict。
+
+    v1.1.1 膨胀封顶时：封顶证据已证明 start..finale 全部下载且
+    最后有日期集超冷却期，封顶内无日期集视为已播、尾集不计。
+    """
     if not scope.episodes:
         return False
+    if getattr(scope, "inflated_cap", 0):
+        return True
     today = as_of or date.today()
     for episode in scope.episodes:
         air = _episode_air_date(episode)
@@ -77,6 +83,15 @@ def check_e_signal(mediainfo, scope: SeasonScope,
             reason=f"status={status}",
         )
     if has_scope_finale(scope, as_of=as_of) and not has_scope_future_episode(scope, as_of=as_of):
+        if getattr(scope, "inflated_cap", 0):
+            return CompletionSignal(
+                completed=True, confidence="high",
+                signals=["E:finale_inflated_tail"],
+                reason=(
+                    f"正片 finale 在 E{scope.inflated_cap} 且已齐，"
+                    f"其后 {scope.inflated_tail} 集无播出日期尾集按 TMDB 膨胀封顶排除"
+                ),
+            )
         return CompletionSignal(
             completed=True, confidence="high",
             signals=["E:finale"],
@@ -150,18 +165,24 @@ def scope_future_episodes(scope: SeasonScope, as_of: Optional[date] = None) -> l
     today = as_of or date.today()
     last_aired = _scope_last_aired_episode(scope.episodes, as_of=today)
     last_aired_number = _episode_number(last_aired) if last_aired else None
+    cap = getattr(scope, "inflated_cap", 0) or 0
     candidates = []
     for episode in scope.episodes or []:
         number = _episode_number(episode)
         air = _episode_air_date(episode)
+        if cap and number is not None and number > cap:
+            # v1.1.1：膨胀封顶的无日期尾集不算后续集，不阻断完结。
+            continue
         if air and air > today:
             candidates.append(episode)
         elif (
             air is None
+            and not cap
             and number is not None
             and last_aired_number is not None
             and number > last_aired_number
         ):
+            # 封顶时封顶内无日期集已由证据证明全部下载，不算未来集。
             candidates.append(episode)
     return sorted(
         candidates,
@@ -186,8 +207,18 @@ def has_scope_future_episode(scope: SeasonScope, as_of: Optional[date] = None) -
 
 
 def scope_finale_episode(scope: SeasonScope):
-    """返回可信的目标范围 finale；多标记或非末集标记均视为 TMDB 数据异常。"""
+    """返回可信的目标范围 finale；多标记或非末集标记均视为 TMDB 数据异常。
+
+    v1.1.1 膨胀封顶例外：finale 在封顶集号、尾集里另有 finale
+    （如加更合集 finale）时，以封顶 finale 为准。
+    """
     if not scope.episodes:
+        return None
+    cap = getattr(scope, "inflated_cap", 0) or 0
+    if cap:
+        for ep in scope.episodes:
+            if _episode_number(ep) == cap and _field(ep, "episode_type") == "finale":
+                return ep
         return None
     finale_episodes = [ep for ep in scope.episodes if _field(ep, "episode_type") == "finale"]
     if len(finale_episodes) != 1:
@@ -202,6 +233,9 @@ def has_scope_finale(scope: SeasonScope, as_of: Optional[date] = None) -> bool:
     finale = scope_finale_episode(scope)
     if not finale:
         return False
+    if getattr(scope, "inflated_cap", 0):
+        # 封顶证据已含已下载齐全与冷却期，finale 本身无日期也可信。
+        return True
     air = _episode_air_date(finale)
     return bool(air and air <= (as_of or date.today()))
 

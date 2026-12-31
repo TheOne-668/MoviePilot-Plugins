@@ -3,7 +3,35 @@
      推断还原点（见 MAP.md）：
      1. “在追已播进度”KpiBox：备份 render 的动态 prop 清单含 "pct"，但 props 对象里实际没有传 pct
         （只传了 label/value/sub），故运行时该卡无进度条。2.4.26（U-S1）已补传 :pct="actPct"，与详情页同款卡一致。
-     2. 联动规则 <details> 里的 <style>.flow-desk/.flow-mob</style> 元素：备份 render 直接输出一个
+     2. 联动规则 <details> 里的 <style>.flow-desk/.flow-mob
+/* ===== 2.8.0 UI 玻璃态精修与窄屏响应式 ===== */
+.plugin-card {
+  border-radius: var(--mpt-radius-card, 15px) !important;
+  box-shadow: var(--mpt-glass-shadow, none) !important;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.plugin-card:hover {
+  border-color: var(--mpt-w-012) !important;
+}
+.qc-pill {
+  border-radius: 999px !important;
+  transition: all 0.16s ease !important;
+}
+.qc-pill--on {
+  box-shadow: 0 2px 10px -2px rgba(56, 189, 248, 0.35);
+}
+@media (max-width: 768px) {
+  .site-header { padding: 12px 14px !important; gap: 10px !important; }
+  .plugin-card > .v-card-title { padding: 11px 14px !important; }
+  .plugin-card > .v-card-text { padding: 12px 14px !important; }
+  .qc-table, .qc-table tbody, .qc-table tr, .qc-table td { display: block !important; width: 100% !important; }
+  .qc-table tr { padding: 8px 0; border-bottom: 1px solid var(--mpt-w-006); }
+  .qc-td-name { padding: 0 0 4px 0 !important; font-weight: 600 !important; }
+  .qc-td-opts { padding: 0 0 4px 0 !important; display: flex !important; flex-wrap: wrap; gap: 6px; }
+  .qc-td-note { padding: 0 !important; font-size: 11.5px !important; opacity: 0.72; }
+}
+
+</style> 元素：备份 render 直接输出一个
         <style> 元素；SFC 模板内嵌 <style> 元素不可靠，此处把这两条规则移到下方全局 <style>，
         渲染效果相同（本就是全局规则）。
      3. richSpans / flowCard / flowStepCard / flowGridAligned 在备份里是 render 内用
@@ -116,13 +144,13 @@
         </v-row>
         <v-row class="mt-2">
           <v-col cols="6" sm="6" md="3">
-            <StatusTile icon="mdi-star-circle-outline" label="积分总数" :value="ptsVal" :sub="`HDHive / Re0 余额 · 截至 ${genDateTime}`" val-color="var(--mpt-text-1)" />
+            <StatusTile icon="mdi-star-circle-outline" label="积分余额" :value="ptsVal" :value-html="ptsValHtml" :sub="`Re0 / 栖影余额 · 截至 ${genDateTime}`" accent="#22d3ee" val-color="var(--mpt-text-1)" />
           </v-col>
           <v-col cols="6" sm="6" md="3">
-            <StatusTile icon="mdi-fire" label="今日消耗积分" :value="`${todaySpent} 分`" :sub="`日限 ${Number(quickCfg.daily_points_cap) || 100} 分（TTD + 选片）`" :val-color="todaySpent >= (Number(quickCfg.daily_points_cap) || 100) * 0.8 ? 'var(--mpt-orange)' : 'var(--mpt-text-1)'" />
+            <StatusTile icon="mdi-fire" label="今日消耗积分" :value="`${todaySpent} 分`" :sub="todaySpentSub" :val-color="todaySpent >= (Number(quickCfg.daily_points_cap) || 100) * 0.8 ? 'var(--mpt-orange)' : 'var(--mpt-text-1)'" />
           </v-col>
           <v-col cols="6" sm="6" md="3">
-            <StatusTile :icon="chkIcon" label="今日赚取积分" :value="chkVal" :sub="chkSub" :accent="checkedIn === true ? null : 'var(--mpt-gold)'" :val-color="checkedIn === true ? 'var(--mpt-text-1)' : checkedIn === false ? 'var(--mpt-gold)' : 'var(--mpt-text-3)'" />
+            <StatusTile :icon="chkIcon" label="今日赚取积分" :value="chkVal" :value-html="chkValHtml" :sub="chkSub" :accent="checkedIn === true ? null : 'var(--mpt-gold)'" :val-color="checkedIn === true ? 'var(--mpt-text-1)' : checkedIn === false ? 'var(--mpt-gold)' : 'var(--mpt-text-3)'" />
           </v-col>
           <v-col cols="6" sm="6" md="3">
             <StatusTile :icon="connIcon" label="连接状态" :value="connVal" :sub="connSub" :sub-html="connSubHtml" :sub-title="connSubFull" :accent="(ttdLiveOk && embyOk) ? null : connAccent" :val-color="connAccent" />
@@ -167,7 +195,7 @@
             <v-card-title class="d-flex align-center">
               <v-icon size="18" class="mr-2 card-title-icon">mdi-cog-outline</v-icon>
               <span class="card-title-text">快捷配置</span>
-              <span class="text-caption text-medium-emphasis ml-2">点选即改 · 立即生效 · 不重启</span>
+              <span class="text-caption text-medium-emphasis ml-2">点选即改 · 与插件配置联动 · 立即生效</span>
             </v-card-title>
             <v-card-text>
               <v-table class="qc-vtable" hover density="compact" style="width: 100%; table-layout: fixed">
@@ -211,7 +239,7 @@
                     <td class="qc-td-note"><span>默认 10 分 · 超限不转<v-tooltip activator="parent" location="top" :open-delay="120" :max-width="320"><div style="padding: 2px; font-size: 10px; line-height: 1.7">默认 10 分。单集所需积分超过上限时不转存，避免单项扣分过高。</div></v-tooltip></span></td>
                   </tr>
                   <tr>
-                    <td class="qc-td-name" style="width: 116px; padding: 0 8px 0 20px">每日积分上限</td>
+                    <td class="qc-td-name" style="width: 116px; padding: 0 8px 0 20px">Re0 每日上限</td>
                     <td class="qc-td-opts" style="padding: 0 6px">
                       <v-btn
                         v-for="v in [100, 200, 500]"
@@ -224,6 +252,13 @@
                       >{{ v }} 分</v-btn>
                     </td>
                     <td class="qc-td-note"><span>默认 100 分 · 超限停付<v-tooltip activator="parent" location="top" :open-delay="120" :max-width="320"><div style="padding: 2px; font-size: 10px; line-height: 1.7">默认 100 分。当日累计积分不超过此值；达到上限后不再解锁付费资源。</div></v-tooltip></span></td>
+                  </tr>
+                  <tr>
+                    <td class="qc-td-name" style="width: 116px; padding: 0 8px 0 20px">栖影每日上限</td>
+                    <td class="qc-td-opts" style="padding: 0 6px">
+                      <v-btn v-for="v in [100, 200, 500]" :key="'haven-' + v" size="x-small" variant="outlined" :class="Number(quickCfg.hdhaven_daily_points_cap ?? 100) === v ? 'qc-pill qc-pill--on' : 'qc-pill'" :loading="qcSavingKey === 'hdhaven_daily_points_cap'" @click="saveQuickCfg({ hdhaven_daily_points_cap: v }, `栖影每日积分上限 ${v} 分`)">{{ v }} 分</v-btn>
+                    </td>
+                    <td class="qc-td-note"><span>默认 100 分 · 分开记账<v-tooltip activator="parent" location="top" :open-delay="120" :max-width="320"><div style="padding: 2px; font-size: 10px; line-height: 1.7">栖影与 Re0 同等地位、同档付费优先栖影；每日上限分开记账，达到上限后不再解锁栖影付费资源。</div></v-tooltip></span></td>
                   </tr>
                   <tr>
                     <td class="qc-td-name" style="width: 116px; padding: 0 8px 0 20px">整包兜底</td>
@@ -259,7 +294,7 @@
                       <v-btn size="x-small" variant="outlined" :class="(quickCfg.paid_strategy || 'balanced') === 'balanced' ? 'qc-pill qc-pill--on' : 'qc-pill'" :loading="qcSavingKey === 'paid_strategy'" title="好画质和省分兼顾（推荐）" @click="saveQuickCfg({ paid_strategy: 'balanced' }, '付费选片偏好 均衡')">均衡（推荐）</v-btn>
                       <v-btn size="x-small" variant="outlined" :class="(quickCfg.paid_strategy || 'balanced') === 'quality' ? 'qc-pill qc-pill--on' : 'qc-pill'" :loading="qcSavingKey === 'paid_strategy'" title="在单集积分上限内优先买高画质版本" @click="saveQuickCfg({ paid_strategy: 'quality' }, '付费选片偏好 画质优先')">画质优先</v-btn>
                     </td>
-                    <td class="qc-td-note"><span>画质与省分平衡<v-tooltip activator="parent" location="top" :open-delay="120" :max-width="320"><div style="padding: 2px; font-size: 10px; line-height: 1.7">省分=尽量买便宜的；均衡=好画质和省分兼顾；画质=上限内直接买最好的</div></v-tooltip></span></td>
+                    <td class="qc-td-note"><span>画质与省分平衡<v-tooltip activator="parent" location="top" :open-delay="120" :max-width="320"><div style="padding: 2px; font-size: 10px; line-height: 1.7">Re0 与栖影同等地位，同档都需积分优先栖影；省分=尽量买便宜的；均衡=好画质和省分兼顾；画质=上限内直接买最好的</div></v-tooltip></span></td>
                   </tr>
                   <tr>
                     <td class="qc-td-name" style="width: 116px; padding: 0 8px 0 20px">同规格洗版</td>
@@ -269,20 +304,20 @@
                     <td class="qc-td-note"><span>默认 20% · 设置可改<v-tooltip activator="parent" location="top" :open-delay="120" :max-width="320"><div style="padding: 2px; font-size: 10px; line-height: 1.7">同分辨率/片源/HDR/字幕换压制组须体积大出此比例；升分辨率/杜比视界/补中字不受限制；配置页可自定义任意数值</div></v-tooltip></span></td>
                   </tr>
                   <tr>
-                    <td class="qc-td-name" style="width: 116px; padding: 0 8px 0 20px">Re0 积分未知</td>
+                    <td class="qc-td-name" style="width: 116px; padding: 0 8px 0 20px">付费源积分未知</td>
                     <td class="qc-td-opts" style="padding: 0 6px">
-                      <v-btn size="x-small" variant="outlined" :class="quickCfg.re0_unknown_points_as_free !== false ? 'qc-pill qc-pill--on' : 'qc-pill'" :loading="qcSavingKey === 're0_unknown_points_as_free'" title="按 0 分/免费尝试，并强制服务端 max_points=0 硬顶防误扣" @click="saveQuickCfg({ re0_unknown_points_as_free: true }, 'Re0 积分未知按免费尝试')">按 0 分尝试</v-btn>
-                      <v-btn size="x-small" variant="outlined" :class="quickCfg.re0_unknown_points_as_free === false ? 'qc-pill qc-pill--on' : 'qc-pill'" :loading="qcSavingKey === 're0_unknown_points_as_free'" title="积分未知直接跳过不尝试" @click="saveQuickCfg({ re0_unknown_points_as_free: false }, 'Re0 积分未知直接跳过')">跳过</v-btn>
+                      <v-btn size="x-small" variant="outlined" :class="quickCfg.re0_unknown_points_as_free !== false ? 'qc-pill qc-pill--on' : 'qc-pill'" :loading="qcSavingKey === 're0_unknown_points_as_free'" title="按 0 分/免费尝试，并强制服务端 max_points=0 硬顶防误扣" @click="saveQuickCfg({ re0_unknown_points_as_free: true }, '付费源积分未知按免费尝试')">按 0 分尝试</v-btn>
+                      <v-btn size="x-small" variant="outlined" :class="quickCfg.re0_unknown_points_as_free === false ? 'qc-pill qc-pill--on' : 'qc-pill'" :loading="qcSavingKey === 're0_unknown_points_as_free'" title="积分未知直接跳过不尝试" @click="saveQuickCfg({ re0_unknown_points_as_free: false }, '付费源积分未知直接跳过')">跳过</v-btn>
                     </td>
-                    <td class="qc-td-note"><span>0 分硬顶 · 防误扣<v-tooltip activator="parent" location="top" :open-delay="120" :max-width="320"><div style="padding: 2px; font-size: 10px; line-height: 1.7">默认按 0 分/免费尝试，服务端强制 0 分硬顶，真扣分会直接拦截、绝不误扣分</div></v-tooltip></span></td>
+                    <td class="qc-td-note"><span>0 分硬顶 · 防误扣<v-tooltip activator="parent" location="top" :open-delay="120" :max-width="320"><div style="padding: 2px; font-size: 10px; line-height: 1.7">栖影报价恒已知，本项实际只影响 Re0；默认按 0 分/免费尝试，服务端强制 0 分硬顶，真扣分会直接拦截、绝不误扣分</div></v-tooltip></span></td>
                   </tr>
                   <tr>
-                    <td class="qc-td-name" style="width: 116px; padding: 0 8px 0 20px">Re0 积分阈值</td>
+                    <td class="qc-td-name" style="width: 116px; padding: 0 8px 0 20px">付费源积分阈值</td>
                     <td class="qc-td-opts" style="padding: 0 6px">
                       <span :class="quickCfg.re0_threshold == null ? 'qc-pill qc-pill--off' : 'qc-pill qc-pill--ro'" title="来源：TTD 设置「REO 频道积分阈值」（TTD 设置项原名，REO 为原名拼写），存为环境变量 HDHIVE_MAX_Points。
-本项仅读展示，修改请到 TTD 设置页；ttd-toolbox 的 Re0 gate（解锁门控）每轮实时读取。">{{ quickCfg.re0_threshold == null ? '读取失败' : quickCfg.re0_threshold + ' 分（TTD 侧）' }}</span>
+本项仅读展示，修改请到 TTD 设置页；ttd-toolbox 的 Re0 gate（解锁门控）每轮实时读取。">{{ 'Re0 ' + (quickCfg.re0_threshold == null ? '读取失败' : quickCfg.re0_threshold + ' 分') + ' · 栖影 ' + ((snapshot && snapshot.hdhaven_status && snapshot.hdhaven_status.forward_max_points) ?? quickCfg.max_sel_points ?? 10) + ' 分（TTD 侧）' }}</span>
                     </td>
-                    <td class="qc-td-note"><span>超限不解锁<v-tooltip activator="parent" location="top" :open-delay="120" :max-width="320"><div style="padding: 2px; font-size: 10px; line-height: 1.7">单条资源所需积分超过阈值时不解锁；阈值在 TTD 侧维护。</div></v-tooltip></span></td>
+                    <td class="qc-td-note"><span>超限不解锁<v-tooltip activator="parent" location="top" :open-delay="120" :max-width="320"><div style="padding: 2px; font-size: 10px; line-height: 1.7">Re0 与栖影单条资源所需积分超过各自阈值时不解锁；阈值在 TTD 侧维护。</div></v-tooltip></span></td>
                   </tr>
                   <tr>
                     <td class="qc-td-name" style="width: 116px; padding: 0 8px 0 20px">分享STRM台账</td>
@@ -310,7 +345,7 @@
                   <div v-if="it.library_match" class="text-caption text-medium-emphasis" style="word-break: break-all">{{ it.library_match }}</div>
                 </div>
               </div>
-              <div class="qc-note">网盘账号与 Re0 积分阈值在 TTD 侧维护；更多自定义参数（路径映射 / 夜间静默 / CD2 等）请在插件配置页调整。</div>
+              <div class="qc-note">网盘账号与付费源积分阈值（Re0 / 栖影）在 TTD 侧维护；更多自定义参数（路径映射 / 夜间静默 / CD2 等）请在插件配置页调整。</div>
             </v-card-text>
           </v-card>
         </v-col>
@@ -493,7 +528,7 @@ import GapfillCard from './components/GapfillCard.vue'
 import WashCard from './components/WashCard.vue'
 import LogCard from './components/LogCard.vue'
 import VNodes from './components/VNodes.vue'
-import { labelingFlows, labelingContract, labelingAreas, architectureFlows, architectureTable } from './rulesFlows.js'
+// 2.8.0 性能优化：286KB 的 rulesFlows.js 改为展开联动规则抽屉时动态按需加载，首屏 JS 直降 ~75%
 
 // 承载 richSpans / flowCard / flowGridAligned 的 VNode 数组输出（VNodes 见 ./components/VNodes.vue）。
 export default defineComponent({
@@ -506,6 +541,26 @@ export default defineComponent({
   },
   setup(props) {
     const mptApi = createApi(props.api, props.pluginId)
+    const labelingFlows = ref([])
+    const labelingContract = ref(null)
+    const labelingAreas = ref(null)
+    const architectureFlows = ref([])
+    const architectureTable = ref(null)
+    let _rulesFlowsLoaded = false
+    async function ensureRulesFlowsLoaded() {
+      if (_rulesFlowsLoaded) return
+      _rulesFlowsLoaded = true
+      try {
+        const mod = await import('./rulesFlows.js')
+        labelingFlows.value = mod.labelingFlows || []
+        labelingContract.value = mod.labelingContract || null
+        labelingAreas.value = mod.labelingAreas || null
+        architectureFlows.value = mod.architectureFlows || []
+        architectureTable.value = mod.architectureTable || null
+      } catch (_) {
+        _rulesFlowsLoaded = false
+      }
+    }
     const apiProp = computed(() => props.api)
     const loading = ref(true)
     const snapshot = ref(null)
@@ -537,6 +592,7 @@ export default defineComponent({
     // 折叠指示符（P2-26）：联动规则 <details> 展开时 summary 文字同步变 ▾。
     const rulesOpen = ref(false)
     function onRulesToggle(e) {
+      if (e?.target?.open) ensureRulesFlowsLoaded()
       rulesOpen.value = e.target.open
     }
     const gapfillConfirmUntil = ref(0)
@@ -622,6 +678,16 @@ export default defineComponent({
           const liveSig = (s) => [...(s?.shows || []), ...(s?.unlinked || [])]
             .map((r) => `${r.sid}:${r.state || ''}`).join('|')
             + '#' + Object.keys(s?.manual_paused_sids || {}).sort().join(',')
+            // 2.6.92：快捷配置现读值变化也要赋值（此前 generated_at 不变就丢弃
+            // 新 quick_config，快捷改完/插件配置页改完都不回显，像没联动）。
+            + '#' + JSON.stringify(s?.quick_config || {})
+            // 2.6.108：Re0/栖影分数增减也要赋值（此前 liveSig 不含
+            // 积分，generated_at 不变时新余额被丢弃，卡片永不刷新）。
+            + '#' + [s?.re0_status?.points, s?.re0_status?.checked_in_today,
+                     s?.re0_status?.today_earned_points,
+                     s?.hdhaven_status?.points,
+                     s?.hdhaven_status?.checked_in_today,
+                     s?.hdhaven_status?.today_earned_points].join(':')
           if (!snapshot.value || snapshot.value.generated_at !== snap.generated_at
               || liveSig(snapshot.value) !== liveSig(snap)) snapshot.value = snap
           snapshotMissing.value = false
@@ -716,6 +782,7 @@ export default defineComponent({
       const next = { ...qcLocal.value }
       if ('max_sel_points' in payload) next.max_sel_points = Number(payload.max_sel_points)
       if ('daily_points_cap' in payload) next.daily_points_cap = Number(payload.daily_points_cap)
+      if ('hdhaven_daily_points_cap' in payload) next.hdhaven_daily_points_cap = Number(payload.hdhaven_daily_points_cap)
       if ('pack_text_fallback' in payload) next.pack_text_fallback = !!payload.pack_text_fallback
       if ('auto_wash_scan' in payload) next.auto_wash_scan = !!payload.auto_wash_scan
       if ('wash_exclude_iso' in payload) next.wash_exclude_iso = !!payload.wash_exclude_iso
@@ -759,9 +826,20 @@ export default defineComponent({
       const saveKey = touchedKeys[0] || ''
       qcSavingKey.value = saveKey
       try {
-        await mptApi.post('/save_config', payload)
-        showNotice(`已保存：${label}（即时生效，无需重启）`, true)
+        const res = await mptApi.post('/save_config', payload)
+        // 2.6.92：校验后端回执 saved 与提交一致才报已保存（联动插件配置）。
+        const saved = (res && res.saved) || {}
+        const expectKeys = hasProv ? ['allowed_providers'] : touchedKeys
+        const missing = expectKeys.filter((k) => !(k in saved))
+        if (missing.length) throw new Error('保存回执缺字段：' + missing.join('、') + '，未确认生效')
         await loadSnapshot()
+        // 成功后清除乐观覆盖层，显示以后端快照（插件配置现读值）为准；
+        // 此前从不清除，插件配置页改了快捷页仍被旧覆盖层盖住。
+        const cleared = { ...qcLocal.value }
+        for (const k of touchedKeys) delete cleared[k]
+        if (hasProv) delete cleared.allowed_providers
+        qcLocal.value = cleared
+        showNotice(`已保存：${label}（已联动插件配置，即时生效）`, true)
       } catch (e) {
         const next = { ...qcLocal.value }
         for (const k of touchedKeys) {
@@ -1074,25 +1152,53 @@ export default defineComponent({
     const wbRounds = computed(() => Number(snapshot.value?.writeback_daily?.rounds || 0))
     const wbWritten = computed(() => Number(snapshot.value?.writeback_daily?.written || 0))
     const re0 = computed(() => snapshot.value?.re0_status || {})
+    const haven = computed(() => snapshot.value?.hdhaven_status || {})
     const ptsVal = computed(() => {
       const p = re0.value.points
-      return p !== null && p !== void 0 ? `${p} 分` : '余额未知'
+      const h = haven.value.points
+      const re0Txt = p !== null && p !== void 0 ? `Re0 ${p}` : 'Re0 未知'
+      const havenTxt = h !== null && h !== void 0 ? `栖影 ${h}` : '栖影 未知'
+      return `${re0Txt} · ${havenTxt} 分`
+    })
+    // 2.6.90：积分卡名称暗色、数字提亮（Re0/栖影标签 dim，积分数字 bright）
+    const ptsValHtml = computed(() => {
+      const p = re0.value.points
+      const h = haven.value.points
+      const dim = 'color: var(--mpt-text-3); font-size: 15px; font-weight: 600'
+      const bright = 'color: var(--mpt-text-1); font-weight: 800'
+      const re0Num = p !== null && p !== void 0 ? String(p) : '未知'
+      const havenNum = h !== null && h !== void 0 ? String(h) : '未知'
+      return `<span style="${dim}">Re0</span> <span style="${bright}">${re0Num}</span> <span style="${dim}">· 栖影</span> <span style="${bright}">${havenNum}</span> <span style="${dim}">分</span>`
     })
     const todaySpent = computed(() => Number(totals.value.today_points_spent || 0))
+    const todaySpentSub = computed(() => {
+      const by = totals.value.today_points_by_source || {}
+      const re0Cap = Number(quickCfg.value.daily_points_cap) || 100
+      const havenCap = Number(quickCfg.value.hdhaven_daily_points_cap) || 100
+      return `Re0 ${Number(by.re0 || 0)}/${re0Cap} · 栖影 ${Number(by.hdhaven || 0)}/${havenCap} 分（分开记账）`
+    })
     const checkedIn = computed(() => re0.value.checked_in_today)
     const signinDays = computed(() => re0.value.signin_days_total)
-    const chkVal = computed(() => {
-      if (checkedIn.value === true) {
-        const earned = re0.value.today_earned_points
-        return earned !== null && earned !== void 0 ? `已签到（+${earned} 分）` : '已签到'
-      }
-      if (checkedIn.value === false) return '未签到'
-      return '签到状态未知'
+    // 2.6.90：签到积分按 Re0 / 栖影分开显示（栖影接口暂无签到获分字段，显 — 不编造）
+    const chkEarnedTxt = (st) => {
+      const earned = st ? st.today_earned_points : null
+      if (earned !== null && earned !== void 0) return `+${earned}`
+      if (st && st.checked_in_today === true) return '已签到'
+      if (st && st.checked_in_today === false) return '未签到'
+      return '—'
+    }
+    const chkVal = computed(() => `Re0 ${chkEarnedTxt(re0.value)} · 栖影 ${chkEarnedTxt(haven.value)}${haven.value && haven.value.today_earned_points !== null && haven.value.today_earned_points !== void 0 ? ' 分' : ''}`)
+    const chkValHtml = computed(() => {
+      const dim = 'color: var(--mpt-text-3); font-size: 15px; font-weight: 600'
+      const bright = 'color: var(--mpt-text-1); font-weight: 800'
+      return `<span style="${dim}">Re0</span> <span style="${bright}">${chkEarnedTxt(re0.value)}</span> <span style="${dim}">· 栖影</span> <span style="${bright}">${chkEarnedTxt(haven.value)}</span>${haven.value && haven.value.today_earned_points !== null && haven.value.today_earned_points !== void 0 ? ` <span style="${dim}">分</span>` : ''}`
     })
     const chkIcon = computed(
       () => checkedIn.value === true ? 'mdi-calendar-check-outline' : checkedIn.value === false ? 'mdi-calendar-alert' : 'mdi-calendar-question'
     )
-    const chkSub = computed(() => `累计签到 ${signinDays.value !== null && signinDays.value !== void 0 ? String(signinDays.value) : '—'} 天`)
+    // 2.6.91：签到副行 Re0/栖影累计天数并排（栖影接口暂无累计天数显 - 不编造）
+    const havenSigninDays = computed(() => haven.value.signin_days_total)
+    const chkSub = computed(() => `${checkedIn.value === true ? '已签到' : checkedIn.value === false ? '未签到' : '签到状态未知'} · Re0/栖影 累计签到 ${signinDays.value !== null && signinDays.value !== void 0 ? String(signinDays.value) : '-'}/${havenSigninDays.value !== null && havenSigninDays.value !== void 0 ? String(havenSigninDays.value) : '-'} 天`)
     const ttdLiveOk = computed(() => !!re0.value.ok)
     const embyOk = computed(() => !!snapshot.value?.emby_ok)
     const connVal = computed(() => ttdLiveOk.value && embyOk.value ? '连接正常' : ttdLiveOk.value || embyOk.value ? '部分异常' : '连接异常')
@@ -1433,7 +1539,7 @@ export default defineComponent({
     // 联动规则条数（2.4.45 用户定图片计入）：文字规则 + 流程图（电影/电视剧 2 张
     // + 新增 4 张）。2.4.48 新增自动扫库文字条目：15 + 6 = 21 条。
     // 后端 JSON 备份 render 同步同一口径（len(rule_items) + 6）。
-    const ruleTotal = ruleItems.length + flowDiagrams.length + extraFlowDiagrams.length + architectureFlows.length + labelingFlows.length + 3
+    const ruleTotal = computed(() => ruleItems.length + flowDiagrams.length + extraFlowDiagrams.length + (architectureFlows.value.length || 3) + (labelingFlows.value.length || 3)) + 3
     // 备份里 flowCard / flowStepCard / flowGridAligned 定义在 render 函数内；
     // 此处移到 setup 内，用 h()/createElementVNode 实现，经 VNodes 组件在模板里渲染。
     const flowPalette = [
@@ -1522,8 +1628,8 @@ export default defineComponent({
       doReconcile, doConfirmTransferred, doWash, doTestConnection, doGapfillCollect, doCancelGapfill, doRefreshSnapshot,
       goDetail, goOverview, onProtectChange,
       actRangeEps, actHaveEps, actMissEps, actPct, missSub,
-      monEn, monTot, overdueN, unlN, v2InFlightN, v2WarnN, orgToday, trToday, wbRounds, wbWritten, ptsVal,
-      todaySpent, checkedIn, chkVal, chkIcon, chkSub,
+      monEn, monTot, overdueN, unlN, v2InFlightN, v2WarnN, orgToday, trToday, wbRounds, wbWritten, ptsVal, ptsValHtml,
+      todaySpent, todaySpentSub, haven, checkedIn, chkVal, chkValHtml, chkIcon, chkSub,
       ttdLiveOk, embyOk, connVal, connIcon, connAccent,
       connSub, connSubHtml, connSubFull, hdrDotColor, genHhmm, genDateTime, snapshotWarn,
       runningProgress, runningProgresses, togglePause,
@@ -1838,7 +1944,9 @@ html[data-glass-color-scheme="light"] .log-src-c5 { color: #be185d; background: 
 .qc-td-opts--single .qc-pill { padding: 4px 8px !important; font-size: 12.5px !important; }
 .qc-td-opts > * { margin: 2px 6px 2px 0; vertical-align: middle; }
 .qc-td-opts > *:last-child { margin-right: 0; }
-.qc-td-note { width: 132px; padding: 0 16px 0 6px !important; text-align: right; font-size: 12px; opacity: 0.58; white-space: nowrap; }
+.qc-vtable th:nth-child(3), .qc-vtable td:nth-child(3) { width: 168px; }
+.qc-td-note { width: 168px; max-width: 168px; box-sizing: border-box; overflow: hidden; padding: 0 20px 0 6px !important; text-align: right !important; font-size: 12px; opacity: 0.58; white-space: nowrap; }
+.qc-td-note > span { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
 .bg-runtime-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

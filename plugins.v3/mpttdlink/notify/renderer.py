@@ -61,14 +61,12 @@ def _parse_hhmm(raw: str, default_min: int) -> int:
 
 
 def _simplify_quality_text(value):
-    """2.6.83 哥哥定通知质量简洁：同规格默认不显示、只显变化。
-    单条省略默认片源 WEB-DL（如 WEB-DL 2160p DV → 2160p DV，
-    只剩 WEB-DL 时保留不留空）；箭头对比去掉两侧相同规格，
-    只留变化（如 WEB-DL 2160p HDR → WEB-DL 2160p DV 显
-    HDR → DV；2.6.84 哥哥定之前只有 WEB-DL（分辨率不算内容）
-    时写 WEB-DL → WEB-DL HQ，不写「新增 HQ」，反向同理；
-    两侧全同显单条简洁版）。BluRay/Remux 等
-    非默认片源照显，变化侧的 WEB-DL 也照显。幂等。"""
+    """2.6.104 哥哥定通知质量方案一：质量行显新版完整简洁规格，
+    洗版行只留变化（如 WEB-DL 2160p DV → WEB-DL 2160p DV HQ
+    显 2160p DV HQ，不再显「新增 HQ」与洗版行重复）。
+    单条省略默认片源 WEB-DL（只剩 WEB-DL 时保留不留空）；
+    箭头对比取新版一侧完整规格同口径简洁化，纯新增/纯去掉/
+    规格互换同类一起治。BluRay/Remux 等非默认片源照显。幂等。"""
     text = str(value or "").strip()
     if not text:
         return text
@@ -91,34 +89,8 @@ def _simplify_quality_text(value):
     if "→" in text:
         parts = [p.strip() for p in text.split("→")]
         if len(parts) == 2 and all(parts):
-            old, new = _tokens(parts[0]), _tokens(parts[1])
-            new_keys = [_key(t) for t in new]
-            old_keys = [_key(t) for t in old]
-            old_diff = [t for t in old if _key(t) not in new_keys]
-            new_diff = [t for t in new if _key(t) not in old_keys]
-            if not old_diff and not new_diff:
-                return _simplify_quality_text(parts[1])
-            def _base_only(toks):
-                # 分辨率不算内容：只剩片源一个规格时返回该片源
-                core = [t for t in toks
-                        if not re.fullmatch(r"\d{3,4}p|4k|8k", _key(t))]
-                return core[0] if len(core) == 1 else None
-            if not old_diff:
-                base = _base_only(old)
-                if base and _key(base) in new_keys:
-                    return "%s → %s %s" % (
-                        _disp(base), _disp(base),
-                        " ".join(_disp(t) for t in new_diff))
-                return "新增 " + " ".join(_disp(t) for t in new_diff)
-            if not new_diff:
-                base = _base_only(new)
-                if base and _key(base) in old_keys:
-                    return "%s %s → %s" % (
-                        _disp(base),
-                        " ".join(_disp(t) for t in old_diff), _disp(base))
-                return "去掉 " + " ".join(_disp(t) for t in old_diff)
-            return ("%s → %s" % (" ".join(_disp(t) for t in old_diff),
-                                  " ".join(_disp(t) for t in new_diff)))
+            # 方案一：质量行只回答新版是什么规格，变化交给洗版行
+            return _simplify_quality_text(parts[1])
         return text
     toks = _tokens(text)
     kept = [t for t in toks if _key(t) != "web-dl"]

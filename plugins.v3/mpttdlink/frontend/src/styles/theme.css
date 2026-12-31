@@ -1,0 +1,121 @@
+/* MpTtdLink 设计令牌 -- 反推自备份 v252 AppPage-v252.css:477-578（逐字）。 */
+/* --mpt-* 主题变量定义；由联邦入口 AppPage.vue 的 <script> 直接 import（见 AppPage.vue 顶部）。
+   注意：不要只在 main.js 里 import——main.js 只进调试入口，宿主加载 remote 时不走它。 */
+
+/* ===== MpTtdLink 设计令牌（2026-12-09 交付前补齐深/浅色适配） =====
+/* 深色令牌值 = 原硬编码值，深色主题视觉零变化；浅色为按对比度推导的新值。 */
+/* 主题信号：MP 在 <html> 上设置 data-glass-color-scheme="light|dark"（实测确认）。 */
+/* 默认（属性缺失）走深色：若 MP 改版不再输出该属性，退回当前可用外观而非不可读的浅色。 */
+
+/* —— 深色（默认） —— */
+:root,
+html[data-glass-color-scheme="dark"] {
+  --mpt-text-0: #ffffff;
+  --mpt-text-1: #f8fafc;
+  --mpt-text-1b: #f1f5f9;
+  --mpt-text-2: #e2e8f0;
+  --mpt-text-2b: #e0e6ed;
+  --mpt-text-2c: #cbd5e1;
+  --mpt-text-3: #94a3b8;
+  --mpt-text-4: #7d8ca3;
+  --mpt-gold: #fbbf24;
+  --mpt-gold-sub: #fde68a;
+  --mpt-green: #34d399;
+  --mpt-teal: #2dd4bf;
+  --mpt-blue: #38bdf8;
+  --mpt-blue-2: #60a5fa;
+  --mpt-blue-sub: #93c5fd;
+  --mpt-purple: #a78bfa;
+  --mpt-purple-2: #c084fc;
+  --mpt-purple-sub: #d8b4fe;
+  --mpt-cyan: #22d3ee;
+  --mpt-pink: #f472b6;
+  --mpt-red: #f87171;
+  --mpt-orange: #fb923c;
+  --mpt-warn: #f59e0b;
+  --mpt-w-001: rgba(255, 255, 255, 0.01);
+  --mpt-w-0014: rgba(255, 255, 255, 0.014);
+  --mpt-w-0015: rgba(255, 255, 255, 0.015);
+  --mpt-w-0016: rgba(255, 255, 255, 0.016);
+  --mpt-w-0018: rgba(255, 255, 255, 0.018);
+  --mpt-w-002: rgba(255, 255, 255, 0.02);
+  --mpt-w-0022: rgba(255, 255, 255, 0.022);
+  --mpt-w-0024: rgba(255, 255, 255, 0.024);
+  --mpt-w-0025: rgba(255, 255, 255, 0.025);
+  --mpt-w-0028: rgba(255, 255, 255, 0.028);
+  --mpt-w-003: rgba(255, 255, 255, 0.03);
+  --mpt-w-0045: rgba(255, 255, 255, 0.045);
+  --mpt-w-005: rgba(255, 255, 255, 0.05);
+  --mpt-w-006: rgba(255, 255, 255, 0.06);
+  --mpt-w-007: rgba(255, 255, 255, 0.07);
+  --mpt-w-008: rgba(255, 255, 255, 0.08);
+  --mpt-w-01: rgba(255, 255, 255, 0.1);
+  --mpt-w-011: rgba(255, 255, 255, 0.11);
+  --mpt-w-012: rgba(255, 255, 255, 0.12);
+  --mpt-w-014: rgba(255, 255, 255, 0.14);
+  --mpt-w-016: rgba(255, 255, 255, 0.16);
+}
+
+/* —— 浅色 —— */
+html[data-glass-color-scheme="light"] {
+  --mpt-text-0: #0f172a;
+  --mpt-text-1: #0f172a;
+  --mpt-text-1b: #0f172a;
+  --mpt-text-2: #334155;
+  --mpt-text-2b: #334155;
+  --mpt-text-2c: #334155;
+  --mpt-text-3: #475569;
+  --mpt-text-4: #64748b;
+  --mpt-gold: #b45309;
+  --mpt-gold-sub: #92400e;
+  --mpt-green: #047857;
+  --mpt-teal: #0f766e;
+  --mpt-blue: #0369a1;
+  --mpt-blue-2: #1d4ed8;
+  --mpt-blue-sub: #1e40af;
+  --mpt-purple: #6d28d9;
+  --mpt-purple-2: #7e22ce;
+  --mpt-purple-sub: #6b21a8;
+  --mpt-cyan: #0e7490;
+  --mpt-pink: #be185d;
+  --mpt-red: #b91c1c;
+  --mpt-orange: #c2410c;
+  --mpt-warn: #b45309;
+  --mpt-w-001: rgba(15, 23, 42, 0.013);
+  --mpt-w-0014: rgba(15, 23, 42, 0.018);
+  --mpt-w-0015: rgba(15, 23, 42, 0.019);
+  --mpt-w-0016: rgba(15, 23, 42, 0.021);
+  --mpt-w-0018: rgba(15, 23, 42, 0.023);
+  --mpt-w-002: rgba(15, 23, 42, 0.026);
+  --mpt-w-0022: rgba(15, 23, 42, 0.029);
+  --mpt-w-0024: rgba(15, 23, 42, 0.031);
+  --mpt-w-0025: rgba(15, 23, 42, 0.033);
+  --mpt-w-0028: rgba(15, 23, 42, 0.036);
+  --mpt-w-003: rgba(15, 23, 42, 0.039);
+  --mpt-w-0045: rgba(15, 23, 42, 0.058);
+  --mpt-w-005: rgba(15, 23, 42, 0.065);
+  --mpt-w-006: rgba(15, 23, 42, 0.078);
+  --mpt-w-007: rgba(15, 23, 42, 0.091);
+  --mpt-w-008: rgba(15, 23, 42, 0.104);
+  --mpt-w-01: rgba(15, 23, 42, 0.13);
+  --mpt-w-011: rgba(15, 23, 42, 0.143);
+  --mpt-w-012: rgba(15, 23, 42, 0.156);
+  --mpt-w-014: rgba(15, 23, 42, 0.182);
+  --mpt-w-016: rgba(15, 23, 42, 0.2);
+}
+
+
+/* ===== 2.8.0 玻璃态层级与微动效扩展令牌（不改动原色值，100%兼容 theme_tokens 回归） ===== */
+:root,
+html[data-glass-color-scheme="dark"] {
+  --mpt-glass-shadow: 0 6px 24px -8px rgba(0, 0, 0, 0.42);
+  --mpt-glass-shadow-hover: 0 10px 28px -8px rgba(0, 0, 0, 0.56);
+  --mpt-radius-card: 15px;
+  --mpt-radius-tile: 12px;
+}
+html[data-glass-color-scheme="light"] {
+  --mpt-glass-shadow: 0 4px 18px -6px rgba(15, 23, 42, 0.08);
+  --mpt-glass-shadow-hover: 0 8px 24px -6px rgba(15, 23, 42, 0.14);
+  --mpt-radius-card: 15px;
+  --mpt-radius-tile: 12px;
+}

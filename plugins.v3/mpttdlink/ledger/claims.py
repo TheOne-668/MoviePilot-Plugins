@@ -191,6 +191,11 @@ class ClaimLedger:
                 "existing_claim_id": (existing or {}).get("claim_id"),
                 "existing_state": (existing or {}).get("state"),
                 "existing_owner": (existing or {}).get("owner"),
+                "existing_engine": (existing or {}).get("engine"),
+                "existing_channel": (existing or {}).get("channel"),
+                "existing_fingerprint": (existing or {}).get(
+                    "resource_fingerprint"),
+                "existing_created_at": (existing or {}).get("created_at"),
             }
 
         return True, {
@@ -222,7 +227,7 @@ class ClaimLedger:
                     tx.execute(
                         "UPDATE mpttd_v2_claims SET expire_at = :exp, "
                         "heartbeat_at = :now, updated_at = :now "
-                        "WHERE claim_id = :cid",
+                        "WHERE claim_id = :cid AND state = 'SUBMITTED'",
                         {"exp": ts + int(ttl_seconds), "now": ts,
                          "cid": claim_id})
                 return True
@@ -233,15 +238,18 @@ class ClaimLedger:
             ts = max(ts, float(row["created_at"] or ts))
             pts = int(points_actual) if points_actual is not None else int(row["points_reserved"] or 0)
             exp = (ts + int(ttl_seconds)) if ttl_seconds is not None else row["expire_at"]
-            tx.execute(
+            res = tx.execute(
                 """
                 UPDATE mpttd_v2_claims
                 SET state = 'SUBMITTED', points_actual = :pts, submitted_at = :now,
                     expire_at = :exp, heartbeat_at = :now, updated_at = :now
-                WHERE claim_id = :cid
+                WHERE claim_id = :cid AND state = :from_state
                 """,
-                {"pts": max(0, pts), "now": ts, "exp": exp, "cid": claim_id},
+                {"pts": max(0, pts), "now": ts, "exp": exp,
+                 "cid": claim_id, "from_state": row["state"]},
             )
+            if not getattr(res, "rowcount", 0):
+                return False  # CAS 输给并发推进，不写假事件
             self._append_event(tx, claim_id, row["sid"], "submit", row["state"], "SUBMITTED", actor, message, detail, now=ts)
             return True
 
@@ -262,28 +270,33 @@ class ClaimLedger:
             if row["state"] in ("ORGANIZED", "VERIFY_WARN",
                                 "VERIFIED_IN_EMBY", "WASHING", "COMPLETED"):
                 if row["storage_stage"] != stage:
-                    tx.execute(
+                    res = tx.execute(
                         "UPDATE mpttd_v2_claims SET storage_stage = :stg, "
                         "storage_updated_at = :now, updated_at = :now "
-                        "WHERE claim_id = :cid",
-                        {"stg": stage, "now": ts, "cid": claim_id})
-                    self._append_event(tx, claim_id, row["sid"], "storage_stage",
-                                       row["storage_stage"], stage, actor,
-                                       message, detail, now=ts)
+                        "WHERE claim_id = :cid AND storage_stage = :old_stg",
+                        {"stg": stage, "now": ts, "cid": claim_id,
+                         "old_stg": row["storage_stage"]})
+                    if getattr(res, "rowcount", 0):
+                        self._append_event(tx, claim_id, row["sid"], "storage_stage",
+                                           row["storage_stage"], stage, actor,
+                                           message, detail, now=ts)
                 return True
             if row["state"] not in ("CLAIMED", "SUBMITTED", "FAILED_RETRYING"):
                 return False
             ts = max(ts, float(row["submitted_at"] or 0),
                      float(row["created_at"] or 0))
-            tx.execute(
+            res = tx.execute(
                 """
                 UPDATE mpttd_v2_claims
                 SET state = 'ORGANIZED', storage_stage = :stg, storage_updated_at = :now,
                     organized_at = :now, heartbeat_at = :now, updated_at = :now
-                WHERE claim_id = :cid
+                WHERE claim_id = :cid AND state = :from_state
                 """,
-                {"stg": stage, "now": ts, "cid": claim_id},
+                {"stg": stage, "now": ts, "cid": claim_id,
+                 "from_state": row["state"]},
             )
+            if not getattr(res, "rowcount", 0):
+                return False
             self._append_event(tx, claim_id, row["sid"], "organize", row["state"], "ORGANIZED", actor, message, detail, now=ts)
             return True
 
@@ -296,14 +309,22 @@ class ClaimLedger:
             row = tx.fetchone("SELECT sid, state FROM mpttd_v2_claims WHERE claim_id = :cid", {"cid": claim_id})
             if not row:
                 return False
-            tx.execute(
+            # P0-11 守卫：只有 ORGANIZED 可进 VERIFY_WARN；
+            # 已 VERIFY_WARN 幂等；VERIFIED 等终态绝不改回。
+            if row["state"] == "VERIFY_WARN":
+                return True
+            if row["state"] != "ORGANIZED":
+                return False
+            res = tx.execute(
                 """
                 UPDATE mpttd_v2_claims
                 SET state = 'VERIFY_WARN', heartbeat_at = :now, updated_at = :now
-                WHERE claim_id = :cid
+                WHERE claim_id = :cid AND state = 'ORGANIZED'
                 """,
                 {"now": ts, "cid": claim_id},
             )
+            if not getattr(res, "rowcount", 0):
+                return False
             self._append_event(tx, claim_id, row["sid"], "verify_warn", row["state"], "VERIFY_WARN", actor, message, detail, now=ts)
             return True
 
@@ -331,14 +352,16 @@ class ClaimLedger:
             # 钳制，保证事件序不倒挂。
             if row["state"] in ("VERIFIED_IN_EMBY", "WASHING", "COMPLETED"):
                 if row["storage_stage"] != stage:
-                    tx.execute(
+                    res = tx.execute(
                         "UPDATE mpttd_v2_claims SET storage_stage = :stg, "
                         "storage_updated_at = :now, updated_at = :now "
-                        "WHERE claim_id = :cid",
-                        {"stg": stage, "now": ts, "cid": claim_id})
-                    self._append_event(tx, claim_id, row["sid"], "storage_stage",
-                                       row["storage_stage"], stage, actor,
-                                       message, {"storage_stage": stage}, now=ts)
+                        "WHERE claim_id = :cid AND storage_stage = :old_stg",
+                        {"stg": stage, "now": ts, "cid": claim_id,
+                         "old_stg": row["storage_stage"]})
+                    if getattr(res, "rowcount", 0):
+                        self._append_event(tx, claim_id, row["sid"], "storage_stage",
+                                           row["storage_stage"], stage, actor,
+                                           message, {"storage_stage": stage}, now=ts)
                 return True
             if row["state"] not in ACTIVE_STATES:
                 return False
@@ -357,18 +380,20 @@ class ClaimLedger:
                            "DateCreated"):
                     if _k in old_vmedia and _k not in vmedia:
                         vmedia[_k] = old_vmedia[_k]
-            tx.execute(
+            res = tx.execute(
                 """
                 UPDATE mpttd_v2_claims
                 SET state = :st, active_lock_key = NULL, storage_stage = :stg,
                     storage_updated_at = :mono, verified_at = :vts,
                     verified_media_json = :vjson, heartbeat_at = :mono, updated_at = :mono
-                WHERE claim_id = :cid
+                WHERE claim_id = :cid AND state = :from_state
                 """,
                 {"st": to_state, "stg": stage, "mono": mono_ts,
                  "vts": verified_ts, "vjson": _dumps(vmedia),
-                 "cid": claim_id},
+                 "cid": claim_id, "from_state": row["state"]},
             )
+            if not getattr(res, "rowcount", 0):
+                return False
             self._append_event(tx, claim_id, row["sid"], "verify", row["state"], to_state, actor, message,
                                {"storage_stage": stage, "media": vmedia,
                                 "verified_at": verified_ts}, now=mono_ts)
@@ -388,15 +413,18 @@ class ClaimLedger:
             vmedia = _loads(row["verified_media_json"], {})
             if path:
                 vmedia["path"] = path
-            tx.execute(
+            res = tx.execute(
                 """
                 UPDATE mpttd_v2_claims
                 SET storage_stage = :stg, storage_updated_at = :now,
                     verified_media_json = :vjson, updated_at = :now
-                WHERE claim_id = :cid
+                WHERE claim_id = :cid AND storage_stage = :old_stg
                 """,
-                {"stg": new_stage, "now": ts, "vjson": _dumps(vmedia), "cid": claim_id},
+                {"stg": new_stage, "now": ts, "vjson": _dumps(vmedia),
+                 "cid": claim_id, "old_stg": row["storage_stage"]},
             )
+            if not getattr(res, "rowcount", 0):
+                return False
             desc = message or f"存储介质演进：{row['storage_stage']} → {new_stage}"
             self._append_event(tx, claim_id, row["sid"], "storage_stage", row["storage_stage"], new_stage,
                                actor, desc, {"path": path}, now=ts)
@@ -416,16 +444,19 @@ class ClaimLedger:
             # 2.6.34：已终态（验真/已释放）重复释放不改写状态。
             if row["state"] in TERMINAL_STATES:
                 return True
-            tx.execute(
+            res = tx.execute(
                 """
                 UPDATE mpttd_v2_claims
                 SET state = :st, active_lock_key = NULL,
                     cooldown_until = COALESCE(:cool, cooldown_until),
                     heartbeat_at = :now, updated_at = :now
-                WHERE claim_id = :cid
+                WHERE claim_id = :cid AND state = :from_state
                 """,
-                {"st": st, "cool": cool_until, "now": ts, "cid": claim_id},
+                {"st": st, "cool": cool_until, "now": ts,
+                 "cid": claim_id, "from_state": row["state"]},
             )
+            if not getattr(res, "rowcount", 0):
+                return False
             self._append_event(tx, claim_id, row["sid"], "release", row["state"], st, actor,
                                reason or f"释放认领（{st}）", {"cooldown_days": cooldown_days}, now=ts)
             return True
@@ -446,15 +477,18 @@ class ClaimLedger:
             )
             for row in rows:
                 cid = row["claim_id"]
-                tx.execute(
+                res = tx.execute(
                     """
                     UPDATE mpttd_v2_claims
                     SET state = 'TIMED_OUT', active_lock_key = NULL,
                         heartbeat_at = :now, updated_at = :now
-                    WHERE claim_id = :cid
+                    WHERE claim_id = :cid AND state = :from_state
+                      AND expire_at IS NOT NULL AND expire_at <= :now
                     """,
-                    {"now": ts, "cid": cid},
+                    {"now": ts, "cid": cid, "from_state": row["state"]},
                 )
+                if not getattr(res, "rowcount", 0):
+                    continue
                 self._append_event(tx, cid, row["sid"], "timeout", row["state"], "TIMED_OUT",
                                    "timeout_sweeper", "任务超时未完成，自动释放认领锁", {}, now=ts)
                 released.append(cid)
@@ -463,41 +497,70 @@ class ClaimLedger:
     def upgrade_origin(self, claim_id: str, *, origin_channel: str,
                        trigger_type: str = "", trigger_detail: str = "",
                        origin_detail: str = "", actor: str = "gateway",
+                       evidence_strength: str = "weak",
                        now: Optional[float] = None) -> bool:
-        """2.6.68：claim 渠道证据后到时升级（只升 unknown/空，
-        已锁定 mp_search/mp_rss 等不改写），记事件留痕。"""
-        if origin_channel not in ("mp_search", "mp_rss"):
+        """渠道证据后到升级/纠正（P0-1）。
+
+        weak（默认）：只升 unknown/空，已锁定具体渠道不改写。
+        strong：高强度事件证据（绑 sid+提交时刻的 terminal
+        activity submitted>0、DownloadAdded 自带 activity、
+        插件直提登记）可纠正已误判的具体 MP 渠道
+        （mp_search<->mp_rss），留痕 origin_corrected_from +
+        事件 detail 前后值。CAS 按旧 snapshot 全文比对，
+        并发纠正只赢一个。"""
+        if origin_channel not in ("mp_search", "mp_rss",
+                                  "channel_monitor", "ttd_search",
+                                  "manual_link", "pan115_stock"):
             return False
-        ts = float(now) if now else __import__("time").time()
+        ts = float(now) if now else time.time()
         with self._db.transaction() as tx:
             row = tx.fetchone(
                 "SELECT * FROM mpttd_v2_claims WHERE claim_id = :cid",
                 {"cid": claim_id})
             if not row:
                 return False
-            snap = _loads(row.get("version_snapshot_json"), {})
-            if str(snap.get("origin_channel") or "") not in ("", "unknown"):
+            old_snap_raw = row.get("version_snapshot_json")
+            snap = _loads(old_snap_raw, {})
+            prev = str(snap.get("origin_channel") or "")
+            if prev == origin_channel:
                 return False
+            if prev not in ("", "unknown"):
+                # 具体渠道纠正只允许 strong 证据且 MP 两渠道互纠，
+                # 其余渠道（频道/TTD/手动）不被 activity 猜测改写。
+                if not (evidence_strength == "strong"
+                        and prev in ("mp_search", "mp_rss")
+                        and origin_channel in ("mp_search", "mp_rss")):
+                    return False
             snap["origin_channel"] = origin_channel
+            if prev not in ("", "unknown"):
+                snap["origin_corrected_from"] = prev
             if trigger_type:
                 snap["trigger_type"] = trigger_type
             if trigger_detail:
                 snap["trigger_detail"] = trigger_detail
             if origin_detail and not snap.get("origin_detail"):
                 snap["origin_detail"] = origin_detail
-            tx.execute(
+            res = tx.execute(
                 """
                 UPDATE mpttd_v2_claims
                 SET version_snapshot_json = :snap, updated_at = :now
                 WHERE claim_id = :cid
+                  AND version_snapshot_json = :old_snap
                 """,
-                {"snap": _dumps(snap), "now": ts, "cid": claim_id},
+                {"snap": _dumps(snap), "now": ts, "cid": claim_id,
+                 "old_snap": old_snap_raw},
             )
+            if not getattr(res, "rowcount", 0):
+                return False
             self._append_event(
                 tx, claim_id, row.get("sid"), "origin_upgrade",
                 row.get("state"), row.get("state"), actor,
-                f"渠道证据后到升级 unknown→{origin_channel}",
-                {"trigger_detail": trigger_detail}, now=ts)
+                f"渠道证据{'纠正' if prev not in ('', 'unknown') else '升级'} "
+                f"{prev or 'unknown'}→{origin_channel}",
+                {"trigger_detail": trigger_detail,
+                 "from_channel": prev or "unknown",
+                 "to_channel": origin_channel,
+                 "evidence_strength": evidence_strength}, now=ts)
         return True
 
     def get_claim(self, claim_id: str) -> Optional[Dict[str, Any]]:

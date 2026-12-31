@@ -1,0 +1,1 @@
+async function u(s){if(!s)return null;try{const n=await s.get("plugin/SubscribeAssistantPlus/summary");return n.success?n.data:null}catch{return console.warn("[SubscribeAssistantPlus] summary unavailable"),null}}export{u as l};

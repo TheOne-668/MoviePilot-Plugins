@@ -180,7 +180,17 @@ class SubmissionGateway:
         if self.mode == "shadow":
             return {"action": "shadow_conflict" if conflicts else "shadow_ok", "conflicts": conflicts}
 
-        if conflicts and not claimed_ids:
+        if conflicts:
+            # P0-7 全有全无：部分集冲突时放行整包会让冲突集
+            # 与在途认领双下；释放本次新认领并取消整包，
+            # 未冲突集等下轮搜索/RSS 再提。
+            for cid in claimed_ids:
+                try:
+                    self._claims.release_claim(
+                        cid, final_state="RELEASED", actor="mp_download",
+                        reason="同包部分集认领冲突整包回滚")
+                except Exception:
+                    pass
             event_data.cancel = True
             event_data.source = "MpTtdLink"
             first_c = conflicts[0]
@@ -221,12 +231,21 @@ class SubmissionGateway:
             return {"success": False, "ok": False, "reason": "invalid_episodes", "message": "缺少有效集数"}
 
         pts = 0 if (data.get("free") or (is_unk and unk_as_free)) else effective_points(data)
-        owner = str(data.get("owner") or "re0_gate")
-        source = str(data.get("source") or "re0")
+        # P0-3 无证据不默认：owner/source 缺字段不再冒充
+        # re0_gate/re0；re0_gate 本身是频道触发证据才推导。
+        owner = str(data.get("owner") or "external_unknown")
+        source = str(data.get("source") or "").strip().lower()
         _paid_id = paid_source_of(data) or paid_source_of(
             {"source": source})
         if _paid_id:
             source = _paid_id
+        elif owner == "re0_gate":
+            source = "re0"
+        if pts > 0 and source not in ("re0", "hdhaven"):
+            # P0-7 付费 fail-closed：付费源不明不认领不扣分。
+            return {"success": False, "ok": False,
+                    "reason": "paid_source_unknown",
+                    "message": "付费认领缺少可识别付费源（re0/hdhaven），拒绝认领"}
         slug = str(data.get("slug") or "")
         title = str(data.get("title") or "")
         fp = _hash_fingerprint(slug or str(data.get("resource_fingerprint") or ""))
@@ -249,17 +268,17 @@ class SubmissionGateway:
                         str(data.get("origin_channel") or "").strip()
                         if str(data.get("origin_channel") or "").strip()
                         in ("channel_monitor", "ttd_search",
-                            "manual_link")
+                            "manual_link", "pan115_stock")
                         else "channel_monitor"
-                        if owner == "re0_gate" else "ttd_search"),
+                        if owner == "re0_gate" else "unknown"),
                     "trigger_type": (
                         str(data.get("trigger_type") or "").strip()
                         or ("channel_monitor" if owner == "re0_gate"
-                            else "ttd_search")),
+                            else "unknown")),
                     "trigger_detail": (
                         str(data.get("trigger_detail") or "").strip()
                         or ("频道新帖命中" if owner == "re0_gate"
-                            else "TTD 搜索转存")),
+                            else "触发方式：未知")),
                     "origin_detail": paid_label(source) or source,
                     "slug": slug, "title": title, "points": pts,
                 },
@@ -272,11 +291,21 @@ class SubmissionGateway:
             else:
                 conflicts.append({"episode": ep, **info})
 
-        if not claimed_ids:
+        if conflicts:
+            # P0-7 全有全无：部分冲突整包回滚，不提交子集
+            # （子集提交会与冲突集在途认领双下/双扣，
+            # 且整包积分只预留一次口径对子集不成立）。
+            for cid in claimed_ids:
+                try:
+                    self._claims.release_claim(
+                        cid, final_state="RELEASED", actor=owner,
+                        reason="同包部分集认领冲突整包回滚")
+                except Exception:
+                    pass
             return {
                 "success": True, "ok": False,
-                "reason": conflicts[0].get("reason", "already_claimed") if conflicts else "already_claimed",
-                "message": "全部目标集已被其他通道认领或处于冷却期",
+                "reason": conflicts[0].get("reason", "already_claimed"),
+                "message": "目标集存在认领冲突，整包跳过防重复提交",
                 "conflicts": conflicts,
             }
 
@@ -315,6 +344,12 @@ class SubmissionGateway:
             cids.insert(0, str(data["claim_id"]))
         if not cids:
             return {"success": False, "message": "缺少 claim_id"}
+        if "points_actual" not in data and not data.get("unknown_503"):
+            # P0-8 漏传实扣不得记 0 冒充免费：拒绝确认，
+            # 预留占位保留待正确上报/超时回收。
+            return {"success": False, "ok": False,
+                    "reason": "points_actual_missing",
+                    "message": "缺少 points_actual，拒绝按 0 分确认"}
         real_pts = max(0, int(data.get("points_actual") or 0))
         actor = str(data.get("owner") or "re0_gate")
         is_503 = bool(data.get("unknown_503"))

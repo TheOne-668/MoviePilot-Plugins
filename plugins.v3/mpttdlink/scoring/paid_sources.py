@@ -42,7 +42,7 @@ PAID_SOURCES: Dict[str, Dict[str, Any]] = {
         "max_single_points": 10,
         "daily_cap_key": "hdhaven_daily_points_cap",
         "daily_cap_default": 100,
-        "search_key": "plugin:ttd-hdhaven:hdhaven",
+        "search_key": "plugin:ttd-hdhaven-668:hdhaven",
         "weight": 0.5,
         "show_points_notify": True,
         "resolve": True,
@@ -52,7 +52,7 @@ PAID_SOURCES: Dict[str, Dict[str, Any]] = {
 # TTD 搜索显式 sources（实测 2026-12-27：默认已含栖影；
 # 显式带不可用源如 seedhub 会整单 403 RESOURCE_SOURCE_UNAVAILABLE，
 # 调用方须在 403 时回退不传 sources）。
-TTD_SEARCH_SOURCES = ["re0", "guanying", "plugin:ttd-hdhaven:hdhaven"]
+TTD_SEARCH_SOURCES = ["re0", "guanying", "plugin:ttd-hdhaven-668:hdhaven"]
 HDHAVEN_SEARCH_KEY = PAID_SOURCES["hdhaven"]["search_key"]
 
 _RE0_RE = re.compile(r"(?<![a-z])re0(?![a-z])")

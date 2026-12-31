@@ -1,0 +1,1 @@
+import{_ as o}from"./Config.vue_vue_type_style_index_0_scoped_506492d8_lang-DKjYyybA.js";import{_}from"./_plugin-vue_export-helper-DlAUqK2U.js";const t=_(o,[["__scopeId","data-v-506492d8"]]);export{t as default};

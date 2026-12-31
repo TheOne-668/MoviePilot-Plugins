@@ -294,3 +294,107 @@ def all_aired(episodes: list, as_of: Optional[date] = None) -> bool:
         if not air or air > today:
             return False
     return True
+
+
+def inflated_tail_cap(subscribe, episodes: list, as_of: Optional[date] = None,
+                      cooldown_days: int = 14, min_tail: int = 3) -> Optional[dict]:
+    """判定 TMDB 季集数被加更/纯享/花絮等无日期尾集膨胀，返回封顶证据。
+
+    v1.1.1（2026-12-22《现在就出发》S04 案例）：TMDB 把正片之后的
+    加更/纯享/花絮编进同一季（S04 共 51 集、正片 finale 在 E20、
+    E21-E51 全无播出日期），只扩不缩同步与 MP 本体刷新把订阅
+    total 扩到 51，缺 31 集永不完结。保守封顶须同时满足全部证据
+    门槛，任一不满足返回 None（按真连载处理，绝不误杀未播新集）：
+    ① 目标范围内存在 finale 集 F，且 F 之后至少 min_tail 集尾集；
+    ② F 之后所有尾集均无播出日期（有任一日期即视为真排期）；
+    ③ 全季无未来日期集，且至少一集有日期、最后有日期集距今
+       超过 cooldown_days（与 I:cooldown 同口径，默认 14 天）；
+    ④ 订阅已下载集完整覆盖 start_episode..F（中间缺集不封顶）。
+    封顶后若尾集后来出现播出日期，本函数自动不再命中，集数同步
+    可重新扩集，不做永久锁死。
+    """
+    today = as_of or date.today()
+    start_episode = subscribe.start_episode or 1
+    if start_episode < 1:
+        start_episode = 1
+    total_episode = subscribe.total_episode or 0
+    if total_episode <= start_episode or not episodes:
+        return None
+    rows = []
+    for episode in episodes:
+        season_number = episode_field(episode, "season_number")
+        if not _same_optional_season(
+            season_number, subscribe.season, episode_group=subscribe.episode_group
+        ):
+            continue
+        episode_number = episode_field(episode, "episode_number")
+        try:
+            episode_number = int(episode_number)
+        except (TypeError, ValueError):
+            continue
+        rows.append((
+            episode_number,
+            parse_date(episode_field(episode, "air_date")),
+            episode_field(episode, "episode_type"),
+        ))
+    if not rows:
+        return None
+    rows.sort(key=lambda item: item[0])
+    max_episode = rows[-1][0]
+    dated = [(number, air) for number, air, _kind in rows if air is not None]
+    if not dated:
+        return None
+    if any(air > today for _number, air in dated):
+        return None
+    last_dated_number, last_dated_air = max(dated, key=lambda item: item[1])
+    # 两条封顶证据路径（任一命中）：
+    # A finale 路径（v1.1.1）：目标内有 finale、其后尾集全无日期，
+    #   最后有日期集超冷却期（默认 14 天）。
+    # B 有日期前缀路径（v1.1.2，真实 TMDB 形态）：有日期集从
+    #   start_episode 起连续覆盖到 C（如 E01-E20 全有日期、E20 非
+    #   finale、唯一 finale 在无日期尾集 E46），C 后整段尾集全无
+    #   日期；证据强于稀疏日期，冷却期取 min(配置, 7) 天。
+    cap = None
+    cap_kind = None
+    finales = [number for number, _air, kind in rows
+               if kind == "finale" and start_episode <= number <= total_episode
+               and number < max_episode]
+    if finales and (today - last_dated_air).days > cooldown_days:
+        cand = finales[0]
+        cand_tail = [row for row in rows if row[0] > cand]
+        if len(cand_tail) >= min_tail and all(
+                air is None for _n, air, _k in cand_tail):
+            cap, cap_kind = cand, "finale"
+    if cap is None:
+        dated_numbers = {number for number, _air in dated}
+        prefix_cap = start_episode - 1
+        while prefix_cap + 1 in dated_numbers:
+            prefix_cap += 1
+        if prefix_cap >= start_episode and prefix_cap < max_episode:
+            cand_tail = [row for row in rows if row[0] > prefix_cap]
+            prefix_cooldown = min(cooldown_days, 7)
+            # finale 紧挨前缀末尾（如正片 finale 本身无日期）时
+            # 不走前缀封顶，避免把 finale 集本身封掉。
+            near_finale = any(
+                kind == "finale" and prefix_cap < number <= prefix_cap + min_tail
+                for number, _air, kind in rows)
+            if not near_finale and len(cand_tail) >= min_tail and all(
+                    air is None for _n, air, _k in cand_tail) and \
+                    (today - last_dated_air).days > prefix_cooldown:
+                cap, cap_kind = prefix_cap, "dated_prefix"
+    if cap is None:
+        return None
+    tail = [row for row in rows if row[0] > cap]
+    pending = pending_subscription_episodes(subscribe)
+    if any(episode <= cap for episode in pending):
+        return None
+    return {
+        "cap": cap,
+        "cap_kind": cap_kind,
+        "finale_episode": cap,
+        "tail_count": len(tail),
+        "tail_range": (tail[0][0], tail[-1][0]),
+        "last_dated_episode": last_dated_number,
+        "last_dated_air_date": last_dated_air,
+        "tmdb_max_episode": max_episode,
+    }

@@ -780,9 +780,21 @@ class RecognitionGuard:
             del self._secondary_cache[oldest]
 
     def _log_audit(self):
-        """写出完整识别增强审计摘要；通知限频不影响该日志。"""
-        if self.runtime.logger_fn and self.last_audit_summary:
-            self.runtime.logger_fn(f"识别增强审计：{self.last_audit_summary}")
+        """写出精简识别增强审计摘要（INFO 一行摘要，候选明细降级 DEBUG 避免刷爆日志）。"""
+        if not self.last_audit_summary:
+            return
+        full_msg = f"识别增强审计：{self.last_audit_summary}"
+        # 截断 candidate= 明细，仅在 INFO 输出核心计数与决策摘要；完整明细写入 logger.debug
+        head = self.last_audit_summary.split(" | candidate=", 1)[0]
+        if self.runtime.logger_fn:
+            if "block=" in head or "fallback_applied=true" in head:
+                self.runtime.logger_fn(f"识别增强审计：{head}")
+            else:
+                from app.log import logger as _sap_log
+                if hasattr(_sap_log, "debug"):
+                    _sap_log.debug(full_msg)
+                # 纯放行批次精简为单行短摘要
+                self.runtime.logger_fn(f"识别增强审计（精简）：{head}")
 
     def _audit_summary(self, batch: BatchDecision) -> str:
         parts = [

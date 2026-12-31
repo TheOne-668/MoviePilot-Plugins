@@ -3,6 +3,7 @@ from typing import Callable, Optional
 
 from .types import SeasonScope
 from .signals import _field
+from ..shared.media import inflated_tail_cap
 from ..shared.subscribe import subscribe_tmdb_id
 
 PRODUCTION_GROUP_TYPE = 7  # TMDB 剧集组类型枚举值 7：按制作/拍摄顺序分组（绝对季常见来源）
@@ -25,13 +26,18 @@ def build_scope(subscribe, mediainfo, tmdb_episodes_fn: Callable) -> SeasonScope
         episodes = tmdb_episodes_fn(tmdbid, season)
         source = "main_season"
 
+    # v1.1.1：TMDB 加更/花絮无日期尾集膨胀时封顶目标范围，
+    # 尾集不进完成证据（证据门槛见 shared.media.inflated_tail_cap）。
+    cap_info = inflated_tail_cap(subscribe, episodes or [])
     scope = SeasonScope(
         tmdbid=tmdbid,
         season=season,
         episode_group_id=episode_group,
         episodes=episodes or [],
-        total=len(episodes) if episodes else 0,
+        total=cap_info["cap"] if cap_info else (len(episodes) if episodes else 0),
         source=source,
+        inflated_cap=cap_info["cap"] if cap_info else 0,
+        inflated_tail=cap_info["tail_count"] if cap_info else 0,
     )
     scope.high_risk = detect_high_risk(scope, mediainfo)
     return scope
@@ -39,6 +45,10 @@ def build_scope(subscribe, mediainfo, tmdb_episodes_fn: Callable) -> SeasonScope
 
 def detect_high_risk(scope: SeasonScope, mediainfo) -> bool:
     """检测 high_risk 范围：超长季、阶段标记或多个制作顺序剧集组。"""
+    if getattr(scope, "inflated_cap", 0):
+        # v1.1.1：膨胀封顶后目标范围已收窄到正片 finale，
+        # 尾集的 finale 标记不再构成绝对季高风险。
+        return False
     if len(scope.episodes) >= HIGH_RISK_EPISODE_THRESHOLD:
         return True
 

@@ -103,7 +103,7 @@ class SubscribeAssistantPlus(_PluginBase):
     # 插件图标
     plugin_icon = "subscribeassistantplus.png"
     # 插件版本
-    plugin_version = "1.1.3"
+    plugin_version = "1.2.0"
     # v1.1.0（Phase 2A）：识别结果进程内 TTL 缓存（6h）与失败退避冷却（15m），压降 >90% TMDB 外调
     RECOG_CACHE_TTL_SECONDS = 6 * 3600
     RECOG_ERROR_COOLDOWN_SECONDS = 15 * 60
@@ -1655,8 +1655,10 @@ class SubscribeAssistantPlus(_PluginBase):
         return [], dict(PluginConfig.defaults())
 
     def get_page(self) -> Optional[List[dict]]:
-        """不提供详情页：框架按 has_page=False 处理，运行概况由 summary API 提供。"""
-        pass
+        """返回最小占位以启用 Vue 联邦详情页（./Page 渲染实时运行概览）。"""
+        return [{"component": "VCard", "props": {"variant": "flat"}, "content": [
+            {"component": "VCardText", "text": f"订阅助手（自用版）v{self.plugin_version} 详情页由 Vue 组件渲染。"}
+        ]}]
 
     def _tmdb_episodes(self, tmdbid: int, season: int, episode_group: str = None):
         """查询 TMDB 季内集信息供完成证据流水线构建 SeasonScope；meta_check 单轮内复用缓存。"""

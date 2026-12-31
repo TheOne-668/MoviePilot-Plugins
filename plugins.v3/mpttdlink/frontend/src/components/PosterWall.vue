@@ -827,4 +827,8 @@ const PosterItem = defineComponent({
   .poster-line2, .poster-line3 { white-space: normal; overflow: visible; text-overflow: clip; font-size: 11px; line-height: 1.45; }
   .poster-group-note { display: none; }
 }
+
+.poster-card { transition: transform 0.2s ease, box-shadow 0.2s ease; }
+.poster-card:hover { transform: translateY(-3px); }
+@media (max-width: 640px) { .poster-grid { gap: 10px !important; } }
 </style>

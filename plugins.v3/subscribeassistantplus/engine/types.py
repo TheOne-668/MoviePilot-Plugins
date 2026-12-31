@@ -88,6 +88,8 @@ class SeasonScope:
     total: int = 0                    # SeasonScope 目标总集数
     source: str = "main_season"       # 集来源：main_season=主季 / episode_group=剧集组
     high_risk: bool = False           # 是否为高风险绝对季范围，影响 I-3/I-4 放行
+    inflated_cap: int = 0             # TMDB 无日期尾集膨胀封顶集号（finale），0 表示未封顶
+    inflated_tail: int = 0            # 封顶后被排除的无日期尾集数量
 
 
 @dataclass

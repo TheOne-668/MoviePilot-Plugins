@@ -1054,4 +1054,6 @@ async function onConfirm() {
   transform: translateY(-1px);
   filter: brightness(1.08);
 }
+
+@media (max-width: 768px) { .detail-hero, .sd-hero { flex-direction: column !important; align-items: flex-start !important; } .sd-actions, .detail-actions { width: 100%; flex-wrap: wrap; } }
 </style>

@@ -803,14 +803,18 @@ function statusBadgeStyle(statusText, isFailed = false) {
 const CHANNEL_COMPACT = { mp_search: "MP搜索", mp_rss: "MP-RSS", ttd_search: "TTD搜索", channel_monitor: "频道监控", manual_link: "手动链接", pan115_stock: "115网盘", unknown: "MP-PT" };
 const CHANNEL_FULL = { mp_search: "MP搜索", mp_rss: "MP-RSS", ttd_search: "TTD搜索", channel_monitor: "频道监控", manual_link: "手动链接", pan115_stock: "115网盘", unknown: "MP-PT" };
 function channelCodeOf(r) {
-  // 渠道看触发行为不看归属：re0_gate=Re0 频道帖推来→频道监控，
-  // 存量旧标 ttd_search 也按此重分类；TTD 主动搜到 Re0 仍 TTD搜索。
+  // P0-1 来源单点：后端 origin_channel 是权威，前端只渲染
+  // 不覆盖（activity/owner 猜测不得盖过后端具体渠道）。
+  // 仅存量旧标（origin 缺失/unknown，或 ttd_search+re0_gate
+  // 旧误标）才走下方重分类兜底。
+  const code = String((r && r.origin_channel) || "").trim();
   const owner = String((r && (r.owner || r.claim_owner)) || "").trim().toLowerCase();
   const trig = String((r && r.trigger_type) || "").trim().toLowerCase();
+  if (CHANNEL_COMPACT[code] && code !== "unknown"
+      && !(code === "ttd_search" && (owner === "re0_gate" || trig === "channel_monitor" || trig === "re0_gate"))) return code;
   if (owner === "re0_gate" || trig === "channel_monitor" || trig === "re0_gate") return "channel_monitor";
   const act = String((r && r.subscription_activity) || "").trim().toLowerCase();
   if (["refresh", "rss", "rss_refresh"].includes(act)) return "mp_rss";
-  const code = String((r && r.origin_channel) || "").trim();
   if (CHANNEL_COMPACT[code]) return code;
   const cat = String((r && r.source_cat) || "").trim();
   const src = `${String((r && r.source) || "")} ${String((r && r.origin_source) || "")}`;

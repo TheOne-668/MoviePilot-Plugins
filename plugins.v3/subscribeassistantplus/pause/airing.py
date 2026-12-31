@@ -76,6 +76,17 @@ class AiringPauseChecker:
 
         if not self._tv_air_days:
             return None
+        # v1.1.1：已有下载/入库证据的剧集必然已经开播，TMDB 季日期
+        # 缺失或缓存过期时不得再以 pre_air 暂停（《现在就出发》S04
+        # 已齐 20 集仍报“开播日期未知”暂停）。与电影老片豁免同理。
+        if getattr(subscribe, "note", None):
+            return None
+        episode_priority = getattr(subscribe, "episode_priority", None) or {}
+        if isinstance(episode_priority, dict) and any(
+            isinstance(value, (int, float)) and value > 0
+            for value in episode_priority.values()
+        ):
+            return None
         air_date = parse_date(get_tv_season_air_date(
             mediainfo,
             subscribe.season,
